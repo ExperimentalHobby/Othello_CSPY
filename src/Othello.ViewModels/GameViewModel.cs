@@ -550,6 +550,8 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		_cts?.Cancel();
 		_cts?.Dispose();
 		_cts = new CancellationTokenSource();
+		// StartNewGameAsync と同様に、AI 生成中は前のゲームのタイマーを止める
+		StopTurnTimer();
 		IsAIThinking = false;
 		LastKifuRecord = null;
 

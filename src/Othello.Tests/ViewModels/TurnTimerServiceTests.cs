@@ -156,6 +156,76 @@ public class TurnTimerServiceTests
 	}
 
 	/// <summary>
+	/// 残り 0 秒の Tick ハンドラ内で Stop した場合、時間切れを通知しないことを確認する（PR #287 レビュー）。
+	/// パス条件: Expired が発火しないこと。
+	/// </summary>
+	[Fact]
+	public async Task Stop_InsideFinalTickHandler_DoesNotFireExpired()
+	{
+		using var timer = new TurnTimerService();
+		bool countingDown = false;
+		bool stoppedInHandler = false;
+		bool expired = false;
+		timer.Expired += () => expired = true;
+		timer.Tick += remaining =>
+		{
+			// Start 内部の Stop も Tick(0) を出すため、カウント開始後の 0 だけを対象にする
+			if (remaining == 1) countingDown = true;
+			if (remaining != 0 || !countingDown) return;
+			countingDown = false;
+			timer.Stop();
+			stoppedInHandler = true;
+		};
+
+		timer.Start(1);
+		await WaitUntilAsync(() => stoppedInHandler);
+		// Expired は Tick の直後に呼ばれるため、「発火しないこと」の確認には少し待つ
+		await Task.Delay(100);
+
+		Assert.True(stoppedInHandler);
+		Assert.False(expired);
+	}
+
+	/// <summary>
+	/// 通知の実行中に別スレッドから Stop した場合、Stop は通知の完了を待ち、
+	/// 戻った後は古いタイマーが通知しないことを確認する（PR #287 レビュー）。
+	/// パス条件: ハンドラ実行中は Stop が完了せず、完了後に Tick も Expired も増えないこと。
+	/// </summary>
+	[Fact]
+	public async Task Stop_FromAnotherThreadDuringNotification_WaitsAndSilencesTimer()
+	{
+		using var timer = new TurnTimerService();
+		using var handlerEntered = new ManualResetEventSlim();
+		using var releaseHandler = new ManualResetEventSlim();
+		bool countingDown = false;
+		int notifications = 0;
+		timer.Expired += () => Interlocked.Increment(ref notifications);
+		timer.Tick += remaining =>
+		{
+			Interlocked.Increment(ref notifications);
+			if (remaining == 1) countingDown = true;
+			if (remaining != 0 || !countingDown) return;
+			countingDown = false;
+			handlerEntered.Set();
+			releaseHandler.Wait(TimeSpan.FromSeconds(5));
+		};
+
+		timer.Start(1);
+		Assert.True(await Task.Run(() => handlerEntered.Wait(TimeSpan.FromSeconds(5))), "最後の Tick が来ませんでした");
+
+		var stopping = Task.Run(timer.Stop);
+		// 「完了しないこと」の確認のため、固定時間だけ待つ
+		bool completedDuringHandler = await Task.WhenAny(stopping, Task.Delay(200)) == stopping;
+		releaseHandler.Set();
+		await stopping;
+		int notificationsAfterStop = Volatile.Read(ref notifications);
+		await Task.Delay(100);
+
+		Assert.False(completedDuringHandler);
+		Assert.Equal(notificationsAfterStop, Volatile.Read(ref notifications));
+	}
+
+	/// <summary>
 	/// Start を連続で呼ぶと、先に開始したタイマーはキャンセルされ Expired を発火しないことを確認する。
 	/// パス条件: Start(1) 直後に Start(5) を呼び、Expired が発火していないこと。
 	/// </summary>

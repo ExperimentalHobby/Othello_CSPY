@@ -314,6 +314,30 @@ public class TimeLimitTests
 		Assert.Equal(30, vm.RemainingSeconds);
 	}
 
+	/// <summary>
+	/// 同期版 StartNewGame() でも、AI を生成する時点で前のゲームのタイマーが停止していることを確認する。
+	/// パス条件: AI ファクトリ内で観測した RemainingSeconds == 0。
+	/// </summary>
+	[Fact]
+	public void StartNewGame_WhileCreatingAI_StopsTimer()
+	{
+		GameViewModel? current = null;
+		int? remainingWhileCreating = null;
+		using var vm = new GameViewModel(d =>
+		{
+			remainingWhileCreating = current?.RemainingSeconds;
+			return new FakeAI(d);
+		}, startDeferred: true, settings: new OthelloSettings());
+		vm.IsTimeLimitEnabled = true;
+		vm.StartNewGame();
+		Assert.True(vm.IsTimerRunning); // 前提条件確認
+
+		current = vm;
+		vm.StartNewGame();
+
+		Assert.Equal(0, remainingWhileCreating);
+	}
+
 	// ===== 時間切れ強制着手 =====
 
 	/// <summary>

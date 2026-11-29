@@ -4,9 +4,13 @@ namespace Technopro.Othello.ViewModels;
 /// 1 秒ごとにカウントダウンするタイマー（Issue #127: GameViewModel からのタイマー機能分離）。
 /// UI・ゲーム状態に依存しない自己完結したロジックとし、<see cref="Tick"/> / <see cref="Expired"/>
 /// イベントで呼び出し元（GameViewModel）に通知する。
+/// 停止と通知は同じロックで直列化するため、<see cref="Stop"/> から戻った後に停止済みのタイマーが
+/// 通知することはない。ハンドラはロックを保持したまま呼ばれるので、
+/// ハンドラ内で別スレッドの <see cref="Stop"/> 完了を同期的に待たないこと（デッドロックする）。
 /// </summary>
 public class TurnTimerService : IDisposable
 {
+	private readonly Lock _gate = new();
 	private CancellationTokenSource? _cts;
 
 	/// <summary>
@@ -26,11 +30,14 @@ public class TurnTimerService : IDisposable
 	/// <param name="durationSeconds">カウントダウンする秒数</param>
 	public void Start(int durationSeconds)
 	{
-		Stop();
+		lock (_gate)
+		{
+			Stop();
 
-		var cts = new CancellationTokenSource();
-		_cts = cts;
-		_ = RunAsync(durationSeconds, cts.Token);
+			var cts = new CancellationTokenSource();
+			_cts = cts;
+			_ = RunAsync(durationSeconds, cts.Token);
+		}
 	}
 
 	/// <summary>
@@ -39,10 +46,13 @@ public class TurnTimerService : IDisposable
 	/// </summary>
 	public void Stop()
 	{
-		_cts?.Cancel();
-		_cts?.Dispose();
-		_cts = null;
-		Tick?.Invoke(0);
+		lock (_gate)
+		{
+			_cts?.Cancel();
+			_cts?.Dispose();
+			_cts = null;
+			Tick?.Invoke(0);
+		}
 	}
 
 	/// <summary>
@@ -59,9 +69,12 @@ public class TurnTimerService : IDisposable
 			{
 				await Task.Delay(1000, ct);
 				// 待機完了後、再開するまでの間に Stop された場合は例外が出ないため、ここで確認する
-				ct.ThrowIfCancellationRequested();
-				remaining--;
-				Tick?.Invoke(remaining);
+				lock (_gate)
+				{
+					if (ct.IsCancellationRequested) return;
+					remaining--;
+					Tick?.Invoke(remaining);
+				}
 			}
 		}
 		catch (OperationCanceledException)
@@ -69,14 +82,23 @@ public class TurnTimerService : IDisposable
 			return;
 		}
 
-		Expired?.Invoke();
+		// 直前の Tick のハンドラや別スレッドで Stop された場合は通知しない
+		lock (_gate)
+		{
+			if (!ct.IsCancellationRequested)
+				Expired?.Invoke();
+		}
 	}
 
 	/// <summary>保持している CancellationTokenSource を破棄する。</summary>
 	public void Dispose()
 	{
-		_cts?.Cancel();
-		_cts?.Dispose();
+		lock (_gate)
+		{
+			_cts?.Cancel();
+			_cts?.Dispose();
+			_cts = null;
+		}
 		GC.SuppressFinalize(this);
 	}
 }
