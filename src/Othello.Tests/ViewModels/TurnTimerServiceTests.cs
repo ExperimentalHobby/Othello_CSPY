@@ -1,5 +1,6 @@
 namespace Technopro.Othello.Tests.ViewModels;
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Technopro.Othello.ViewModels;
 
@@ -99,6 +100,129 @@ public class TurnTimerServiceTests
 		await Task.Delay(1000);
 
 		Assert.False(expired);
+	}
+
+	/// <summary>
+	/// Post された継続を即時実行せず保持する SynchronizationContext。
+	/// 「待機は完了したが、継続はまだ実行されていない」状態をテストで作るために使う。
+	/// </summary>
+	private sealed class QueuedSynchronizationContext : SynchronizationContext
+	{
+		private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _queue = new();
+
+		public bool HasPending => !_queue.IsEmpty;
+
+		public override void Post(SendOrPostCallback d, object? state) => _queue.Enqueue((d, state));
+
+		public void RunPending()
+		{
+			while (_queue.TryDequeue(out var item))
+				item.Callback(item.State);
+		}
+	}
+
+	/// <summary>
+	/// 待機完了後、継続が実行される前に Stop した場合、古いタイマーが通知しないことを確認する（Issue #260）。
+	/// パス条件: Stop の Tick(0) より後に Tick が発火せず、Expired も発火しないこと。
+	/// </summary>
+	[Fact]
+	public void Stop_AfterDelayCompletedBeforeContinuation_DoesNotNotify()
+	{
+		var context = new QueuedSynchronizationContext();
+		var original = SynchronizationContext.Current;
+		var timer = new TurnTimerService();
+		var ticks = new List<int>();
+		bool expired = false;
+		timer.Tick += ticks.Add;
+		timer.Expired += () => expired = true;
+
+		try
+		{
+			SynchronizationContext.SetSynchronizationContext(context);
+			timer.Start(1);
+			Assert.True(SpinWait.SpinUntil(() => context.HasPending, 5000), "待機が完了しませんでした");
+
+			timer.Stop();
+			context.RunPending();
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext(original);
+		}
+
+		// 先頭の 0 は Start 内部の Stop によるもの
+		Assert.Equal(new[] { 0, 1, 0 }, ticks);
+		Assert.False(expired);
+	}
+
+	/// <summary>
+	/// 残り 0 秒の Tick ハンドラ内で Stop した場合、時間切れを通知しないことを確認する（PR #287 レビュー）。
+	/// パス条件: Expired が発火しないこと。
+	/// </summary>
+	[Fact]
+	public async Task Stop_InsideFinalTickHandler_DoesNotFireExpired()
+	{
+		using var timer = new TurnTimerService();
+		bool countingDown = false;
+		bool stoppedInHandler = false;
+		bool expired = false;
+		timer.Expired += () => expired = true;
+		timer.Tick += remaining =>
+		{
+			// Start 内部の Stop も Tick(0) を出すため、カウント開始後の 0 だけを対象にする
+			if (remaining == 1) countingDown = true;
+			if (remaining != 0 || !countingDown) return;
+			countingDown = false;
+			timer.Stop();
+			stoppedInHandler = true;
+		};
+
+		timer.Start(1);
+		await WaitUntilAsync(() => stoppedInHandler);
+		// Expired は Tick の直後に呼ばれるため、「発火しないこと」の確認には少し待つ
+		await Task.Delay(100);
+
+		Assert.True(stoppedInHandler);
+		Assert.False(expired);
+	}
+
+	/// <summary>
+	/// 通知の実行中に別スレッドから Stop した場合、Stop は通知の完了を待ち、
+	/// 戻った後は古いタイマーが通知しないことを確認する（PR #287 レビュー）。
+	/// パス条件: ハンドラ実行中は Stop が完了せず、完了後に Tick も Expired も増えないこと。
+	/// </summary>
+	[Fact]
+	public async Task Stop_FromAnotherThreadDuringNotification_WaitsAndSilencesTimer()
+	{
+		using var timer = new TurnTimerService();
+		using var handlerEntered = new ManualResetEventSlim();
+		using var releaseHandler = new ManualResetEventSlim();
+		bool countingDown = false;
+		int notifications = 0;
+		timer.Expired += () => Interlocked.Increment(ref notifications);
+		timer.Tick += remaining =>
+		{
+			Interlocked.Increment(ref notifications);
+			if (remaining == 1) countingDown = true;
+			if (remaining != 0 || !countingDown) return;
+			countingDown = false;
+			handlerEntered.Set();
+			releaseHandler.Wait(TimeSpan.FromSeconds(5));
+		};
+
+		timer.Start(1);
+		Assert.True(await Task.Run(() => handlerEntered.Wait(TimeSpan.FromSeconds(5))), "最後の Tick が来ませんでした");
+
+		var stopping = Task.Run(timer.Stop);
+		// 「完了しないこと」の確認のため、固定時間だけ待つ
+		bool completedDuringHandler = await Task.WhenAny(stopping, Task.Delay(200)) == stopping;
+		releaseHandler.Set();
+		await stopping;
+		int notificationsAfterStop = Volatile.Read(ref notifications);
+		await Task.Delay(100);
+
+		Assert.False(completedDuringHandler);
+		Assert.Equal(notificationsAfterStop, Volatile.Read(ref notifications));
 	}
 
 	/// <summary>
