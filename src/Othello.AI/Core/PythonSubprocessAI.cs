@@ -47,6 +47,12 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 	/// <summary>Dispose 後の多重呼び出しを防ぐフラグ</summary>
 	private bool _disposed;
 
+	/// <summary>
+	/// 要求の送信と応答の受信を 1 組ずつ直列化する（Issue #261）。
+	/// <see cref="Dispose"/> は応答待ちのプロセスを終了できるよう、このロックを取らない。
+	/// </summary>
+	private readonly Lock _requestGate = new();
+
 	/// <summary>この AI インスタンスの難易度（探索深さの決定に使用）</summary>
 	public DifficultyLevel Difficulty { get; }
 
@@ -153,6 +159,7 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 	/// <summary>
 	/// 盤面と手番を Python AI に送信し、最善手の座標を返す。
 	/// Python プロセスが応答しない場合は stderr の内容を含む例外を投げる。
+	/// 複数スレッドから呼ばれた場合は 1 件ずつ処理する。
 	/// </summary>
 	/// <param name="board">現在の盤面（変更しない）</param>
 	/// <param name="playerColor">AI が担当するプレイヤーの色</param>
@@ -160,6 +167,13 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 	/// <exception cref="ObjectDisposedException">Dispose 済みのインスタンスを呼び出した場合</exception>
 	/// <exception cref="InvalidOperationException">Python プロセスが応答しない、またはエラーを返した場合</exception>
 	public Position GetBestMove(Board board, PlayerColor playerColor)
+	{
+		lock (_requestGate)
+			return RequestBestMove(board, playerColor);
+	}
+
+	/// <summary>1 件分の要求を送信し、応答を受け取る。<see cref="_requestGate"/> を保持して呼ぶ。</summary>
+	private Position RequestBestMove(Board board, PlayerColor playerColor)
 	{
 		// Dispose 後の呼び出しを早期に弾く
 		ObjectDisposedException.ThrowIf(_disposed, this);

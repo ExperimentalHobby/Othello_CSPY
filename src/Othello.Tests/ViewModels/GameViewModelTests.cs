@@ -638,7 +638,8 @@ public class GameViewModelTests
 		// 人間（黒）が (2,3) に着手 → CheckAndProcessNextTurnAsync が 500ms 遅延に入る
 		vm.SquareClickedCommand.Execute(new Position(2, 3));
 
-		// 遅延中（IsAIThinking=false）に Undo を実行する
+		// 遅延中に Undo を実行する。UI のボタンは無効だが（Issue #261）、Execute は
+		// CanExecute を経由しないため、遅延明けの手番ガードを引き続き検証できる
 		await Task.Delay(50); // 500ms 遅延の最中に Undo するための短い待ち（完了待ちではない）
 		vm.UndoCommand.Execute(null);
 
@@ -649,6 +650,89 @@ public class GameViewModelTests
 
 		Assert.Equal(2, vm.BlackScore);
 		Assert.Equal(2, vm.WhiteScore);
+	}
+
+	/// <summary>
+	/// 待機中に Undo されて AI 処理を行わずに抜けた場合、思考中の状態が解除されることを確認する（Issue #261）。
+	/// 解除されないと盤面のクリックが無視され続ける。
+	/// パス条件: 待機明けに IsAIThinking が false になること。
+	/// </summary>
+	[Fact]
+	public async Task UndoDuringAiDelay_ClearsAiThinking()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		vm.UndoCommand.Execute(null);
+
+		await TestWait.UntilAsync(() => !vm.IsAIThinking, "IsAIThinking が解除されませんでした", TimeSpan.FromSeconds(3));
+	}
+
+	/// <summary>
+	/// 着手直後の待機中に「戻す」を押して打ち直しても、AI の着手計算が並行して走らないことを確認する（Issue #261）。
+	/// UI と同じく CanExecute が true のときだけ Undo する。
+	/// パス条件: GetBestMove の同時実行数の最大が 1 であること。
+	/// </summary>
+	[Fact]
+	public async Task UndoAndReplayDuringAiDelay_DoesNotRunAiConcurrently()
+	{
+		using var gate = new ManualResetEventSlim(false);
+		var ai = new ConcurrencyTrackingAI(gate);
+		using var vm = new GameViewModel(_ => ai);
+
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		if (vm.UndoCommand.CanExecute(null))
+			vm.UndoCommand.Execute(null);
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+
+		await TestWait.UntilAsync(() => ai.MaxConcurrency >= 1, "AI の着手計算が始まりませんでした");
+		// 「2 本目が走らないこと」の否定系検証のため、遅延 + AI 待機を過ぎるまで固定時間待つ
+		await Task.Delay(1000);
+		gate.Set();
+
+		Assert.Equal(1, ai.MaxConcurrency);
+	}
+
+	/// <summary>
+	/// 着手直後の AI の待機中は「戻す」を実行できないことを確認する（Issue #261）。
+	/// パス条件: IsAIThinking が true で、UndoCommand.CanExecute が false であること。
+	/// </summary>
+	[Fact]
+	public void UndoCommand_CanExecute_FalseDuringAiDelay()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+
+		Assert.True(vm.IsAIThinking);
+		Assert.False(vm.UndoCommand.CanExecute(null));
+	}
+
+	/// <summary>
+	/// 新規ゲームの AI 準備中に前の盤面へ着手し、待機明けに AI が未生成だった場合でも、
+	/// 準備完了後の新しいゲームが思考中のまま固まらないことを確認する（Issue #261）。
+	/// 準備中に着手できること自体は Issue #286 で扱う。
+	/// パス条件: 準備完了後に IsAIThinking が false で、UndoCommand.CanExecute が true になること。
+	/// </summary>
+	[Fact]
+	public async Task MoveWhilePreparingAI_DoesNotLeaveNewGameThinking()
+	{
+		using var gate = new ManualResetEventSlim(true);
+		using var vm = new GameViewModel(d =>
+		{
+			gate.Wait(Timeout);
+			return new FakeAI(d);
+		});
+
+		gate.Reset();
+		var starting = vm.StartNewGameAsync();
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		await TestWait.UntilAsync(() => !vm.IsGameInProgress, "AI 未生成の検出に至りませんでした");
+		gate.Set();
+		await starting;
+
+		Assert.False(vm.IsAIThinking);
+		Assert.True(vm.UndoCommand.CanExecute(null));
 	}
 
 	/// <summary>
@@ -1323,6 +1407,32 @@ file sealed class ErrorFakeAI : IAIStrategy
 	{
 		_errored.Set();
 		throw new InvalidOperationException("AI エラーのシミュレーション");
+	}
+}
+
+/// <summary>
+/// gate が解放されるまで GetBestMove をブロックし、同時実行数の最大値を記録する AI モック。
+/// AI の着手計算が二重起動していないか（Issue #261）の検証に使用する。
+/// </summary>
+file sealed class ConcurrencyTrackingAI(ManualResetEventSlim gate) : IAIStrategy
+{
+	private int _running;
+	private int _maxConcurrency;
+
+	public DifficultyLevel Difficulty => DifficultyLevel.Medium;
+	public string EngineName => "AI: ConcurrencyTracking";
+	public int MaxConcurrency => Volatile.Read(ref _maxConcurrency);
+
+	public Position GetBestMove(Board board, PlayerColor playerColor)
+	{
+		int running = Interlocked.Increment(ref _running);
+		int observed;
+		while (running > (observed = MaxConcurrency))
+			Interlocked.CompareExchange(ref _maxConcurrency, running, observed);
+
+		gate.Wait(TimeSpan.FromSeconds(10));
+		Interlocked.Decrement(ref _running);
+		return OthelloRules.GetValidMoves(board, playerColor)[0];
 	}
 }
 

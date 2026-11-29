@@ -742,10 +742,22 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 
 			if (_engine.CurrentPlayer == AiColor)
 			{
-				await Task.Delay(AiTurnDelayMs, ct);
-				// 遅延中に Undo 等で手番が変わっていた場合は AI 処理をスキップする
-				if (_engine.CurrentPlayer != AiColor) return;
-				await ProcessAIMoveAsync(ct);
+				// 待機中の Undo → 再着手で AI 処理が二重起動しないよう、待機前に思考中とする（Issue #261）
+				IsAIThinking = true;
+				try
+				{
+					await Task.Delay(AiTurnDelayMs, ct);
+					// 遅延中に Undo 等で手番が変わっていた場合は AI 処理をスキップする
+					if (_engine.CurrentPlayer != AiColor) return;
+					await ProcessAIMoveAsync(ct);
+				}
+				finally
+				{
+					// AI を動かさずに抜ける経路（手番の変化、AI 未生成）でも解除する。
+					// キャンセル時は新しいゲーム側が状態を持つため触らない
+					if (!ct.IsCancellationRequested)
+						IsAIThinking = false;
+				}
 			}
 		}
 		catch (OperationCanceledException) { }
