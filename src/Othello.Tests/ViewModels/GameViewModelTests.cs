@@ -669,28 +669,33 @@ public class GameViewModelTests
 	}
 
 	/// <summary>
-	/// 着手直後の待機中に「戻す」を押して打ち直しても、AI の着手計算が並行して走らないことを確認する（Issue #261）。
-	/// UI と同じく CanExecute が true のときだけ Undo する。
-	/// パス条件: GetBestMove の同時実行数の最大が 1 であること。
+	/// 着手直後の待機中に Undo されても、すぐの再着手は拒否され、AI の着手計算が二重起動しないことを
+	/// 確認する（Issue #261）。UI の「戻す」は無効だが、再着手の経路を通すため Execute で直接 Undo する。
+	/// パス条件: すぐの再着手では盤面が 2/2 のままで、待機明けの再着手後も GetBestMove の呼び出しが
+	/// 1 回だけであること。
 	/// </summary>
 	[Fact]
-	public async Task UndoAndReplayDuringAiDelay_DoesNotRunAiConcurrently()
+	public async Task UndoAndReplayDuringAiDelay_RejectsReplayAndDoesNotRunAiTwice()
 	{
 		using var gate = new ManualResetEventSlim(false);
-		var ai = new ConcurrencyTrackingAI(gate);
+		var ai = new GatedCountingAI(gate);
 		using var vm = new GameViewModel(_ => ai);
 
 		vm.SquareClickedCommand.Execute(new Position(2, 3));
-		if (vm.UndoCommand.CanExecute(null))
-			vm.UndoCommand.Execute(null);
+		vm.UndoCommand.Execute(null);
 		vm.SquareClickedCommand.Execute(new Position(2, 3));
 
-		await TestWait.UntilAsync(() => ai.MaxConcurrency >= 1, "AI の着手計算が始まりませんでした");
+		Assert.Equal(2, vm.BlackScore);
+		Assert.Equal(2, vm.WhiteScore);
+
+		await TestWait.UntilAsync(() => !vm.IsAIThinking, "IsAIThinking が解除されませんでした");
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		await TestWait.UntilAsync(() => ai.CallCount >= 1, "AI の着手計算が始まりませんでした");
 		// 「2 本目が走らないこと」の否定系検証のため、遅延 + AI 待機を過ぎるまで固定時間待つ
 		await Task.Delay(1000);
 		gate.Set();
 
-		Assert.Equal(1, ai.MaxConcurrency);
+		Assert.Equal(1, ai.CallCount);
 	}
 
 	/// <summary>
@@ -733,6 +738,40 @@ public class GameViewModelTests
 
 		Assert.False(vm.IsAIThinking);
 		Assert.True(vm.UndoCommand.CanExecute(null));
+	}
+
+	/// <summary>
+	/// 待機が終わった後、継続が実行される前にゲームが中断された場合、キャンセル済みの AI 処理が
+	/// 状態を書き換えないことを確認する（PR #289 レビュー）。
+	/// パス条件: 継続の実行後も StatusMessage が中断直後のままで、IsAIThinking が false であること。
+	/// </summary>
+	[Fact]
+	public void CanceledAiTurn_DoesNotTouchStateAfterModeChange()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+		vm.HumanColorIndex = 1; // 人間=白。中断後の初期盤面は AI（黒）の手番になる
+		WaitForPieceCount(vm, 5);
+
+		var context = new QueuedSynchronizationContext();
+		var original = SynchronizationContext.Current;
+		try
+		{
+			SynchronizationContext.SetSynchronizationContext(context);
+			vm.SquareClickedCommand.Execute(vm.BoardSquares.First(sq => sq.IsValidMove).Position);
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext(original);
+		}
+		// 反転アニメーションと手番の待機の 2 つが完了し、継続が保留されるまで待つ
+		TestWait.Until(() => context.PendingCount == 2, "待機が完了しませんでした");
+
+		vm.GameMode = GameMode.CpuVsCpu;
+		string statusAfterChange = vm.StatusMessage;
+		context.RunPending();
+
+		Assert.Equal(statusAfterChange, vm.StatusMessage);
+		Assert.False(vm.IsAIThinking);
 	}
 
 	/// <summary>
@@ -1411,27 +1450,21 @@ file sealed class ErrorFakeAI : IAIStrategy
 }
 
 /// <summary>
-/// gate が解放されるまで GetBestMove をブロックし、同時実行数の最大値を記録する AI モック。
+/// gate が解放されるまで GetBestMove をブロックし、呼び出し回数を記録する AI モック。
 /// AI の着手計算が二重起動していないか（Issue #261）の検証に使用する。
 /// </summary>
-file sealed class ConcurrencyTrackingAI(ManualResetEventSlim gate) : IAIStrategy
+file sealed class GatedCountingAI(ManualResetEventSlim gate) : IAIStrategy
 {
-	private int _running;
-	private int _maxConcurrency;
+	private int _callCount;
 
 	public DifficultyLevel Difficulty => DifficultyLevel.Medium;
-	public string EngineName => "AI: ConcurrencyTracking";
-	public int MaxConcurrency => Volatile.Read(ref _maxConcurrency);
+	public string EngineName => "AI: GatedCounting";
+	public int CallCount => Volatile.Read(ref _callCount);
 
 	public Position GetBestMove(Board board, PlayerColor playerColor)
 	{
-		int running = Interlocked.Increment(ref _running);
-		int observed;
-		while (running > (observed = MaxConcurrency))
-			Interlocked.CompareExchange(ref _maxConcurrency, running, observed);
-
+		Interlocked.Increment(ref _callCount);
 		gate.Wait(TimeSpan.FromSeconds(10));
-		Interlocked.Decrement(ref _running);
 		return OthelloRules.GetValidMoves(board, playerColor)[0];
 	}
 }
