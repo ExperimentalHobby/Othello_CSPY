@@ -742,10 +742,22 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 
 			if (_engine.CurrentPlayer == AiColor)
 			{
-				await Task.Delay(AiTurnDelayMs, ct);
-				// 遅延中に Undo 等で手番が変わっていた場合は AI 処理をスキップする
-				if (_engine.CurrentPlayer != AiColor) return;
-				await ProcessAIMoveAsync(ct);
+				// 待機中の Undo → 再着手で AI 処理が二重起動しないよう、待機前に思考中とする（Issue #261）
+				IsAIThinking = true;
+				try
+				{
+					await Task.Delay(AiTurnDelayMs, ct);
+					// 遅延中に Undo 等で手番が変わっていた場合は AI 処理をスキップする
+					if (_engine.CurrentPlayer != AiColor) return;
+					await ProcessAIMoveAsync(ct);
+				}
+				finally
+				{
+					// AI を動かさずに抜ける経路（手番の変化、AI 未生成）でも解除する。
+					// キャンセル時は新しいゲーム側が状態を持つため触らない
+					if (!ct.IsCancellationRequested)
+						IsAIThinking = false;
+				}
 			}
 		}
 		catch (OperationCanceledException) { }
@@ -765,7 +777,9 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		//
 		// エンジンが手番のないプレイヤーを CurrentPlayer に残さない（AdvanceTurn が自動スキップ）ため、
 		// ここに来た時点で AI には必ず有効手がある。明示的なパス処理は不要。
-		if (!_engine.GameState.IsGameInProgress())
+		// 待機完了後、継続が実行される前にキャンセルされた呼び出し元からも来るため、
+		// 新しいゲームの状態に触れる前に確認する
+		if (ct.IsCancellationRequested || !_engine.GameState.IsGameInProgress())
 			return;
 
 		if (_ai == null)

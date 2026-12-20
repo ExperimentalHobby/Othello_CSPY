@@ -133,6 +133,37 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 	}
 
 	/// <summary>
+	/// 応答に時間がかかる間に別スレッドから GetBestMove を呼んでも、排他されて順に処理されることを
+	/// 確認する（Issue #261）。排他が無いと同じ stdout を同時に読み InvalidOperationException になる。
+	/// パス条件: 2 つの呼び出しが両方とも例外なく着手を返すこと。
+	/// </summary>
+	[Fact]
+	public async Task GetBestMove_CalledConcurrently_ProcessesRequestsOneByOne()
+	{
+		if (!File.Exists(AiPyPath)) return;
+
+		var scriptPath = WriteFixtureScript(
+			"""
+			import json, sys, time
+			print(json.dumps({"backend": "python"}))
+			sys.stdout.flush()
+			for line in sys.stdin:
+			    time.sleep(0.5)
+			    print(json.dumps({"row": 2, "col": 3}))
+			    sys.stdout.flush()
+			""");
+
+		using var ai = new PythonSubprocessAI(DifficultyLevel.Easy, scriptPath);
+		var board = TestBoardHelper.CreateInitialBoard();
+
+		var moves = await Task.WhenAll(
+			Task.Run(() => ai.GetBestMove(board, PlayerColor.Black)),
+			Task.Run(() => ai.GetBestMove(board, PlayerColor.Black)));
+
+		Assert.All(moves, move => Assert.Equal(new Position(2, 3), move));
+	}
+
+	/// <summary>
 	/// Python プロセスがハンドシェイク後に応答を返さず無応答のまま固まった場合、
 	/// GetBestMove が TimeoutException を送出し、プロセスを強制終了することを確認する。
 	/// パス条件: TimeoutException がスローされ、その後 Python プロセスが終了していること。

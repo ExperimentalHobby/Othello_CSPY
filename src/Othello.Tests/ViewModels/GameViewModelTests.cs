@@ -638,7 +638,8 @@ public class GameViewModelTests
 		// 人間（黒）が (2,3) に着手 → CheckAndProcessNextTurnAsync が 500ms 遅延に入る
 		vm.SquareClickedCommand.Execute(new Position(2, 3));
 
-		// 遅延中（IsAIThinking=false）に Undo を実行する
+		// 遅延中に Undo を実行する。UI のボタンは無効だが（Issue #261）、Execute は
+		// CanExecute を経由しないため、遅延明けの手番ガードを引き続き検証できる
 		await Task.Delay(50); // 500ms 遅延の最中に Undo するための短い待ち（完了待ちではない）
 		vm.UndoCommand.Execute(null);
 
@@ -649,6 +650,128 @@ public class GameViewModelTests
 
 		Assert.Equal(2, vm.BlackScore);
 		Assert.Equal(2, vm.WhiteScore);
+	}
+
+	/// <summary>
+	/// 待機中に Undo されて AI 処理を行わずに抜けた場合、思考中の状態が解除されることを確認する（Issue #261）。
+	/// 解除されないと盤面のクリックが無視され続ける。
+	/// パス条件: 待機明けに IsAIThinking が false になること。
+	/// </summary>
+	[Fact]
+	public async Task UndoDuringAiDelay_ClearsAiThinking()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		vm.UndoCommand.Execute(null);
+
+		await TestWait.UntilAsync(() => !vm.IsAIThinking, "IsAIThinking が解除されませんでした", TimeSpan.FromSeconds(3));
+	}
+
+	/// <summary>
+	/// 着手直後の待機中に Undo されても、すぐの再着手は拒否され、AI の着手計算が二重起動しないことを
+	/// 確認する（Issue #261）。UI の「戻す」は無効だが、再着手の経路を通すため Execute で直接 Undo する。
+	/// パス条件: すぐの再着手では盤面が 2/2 のままで、待機明けの再着手後も GetBestMove の呼び出しが
+	/// 1 回だけであること。
+	/// </summary>
+	[Fact]
+	public async Task UndoAndReplayDuringAiDelay_RejectsReplayAndDoesNotRunAiTwice()
+	{
+		using var gate = new ManualResetEventSlim(false);
+		var ai = new GatedCountingAI(gate);
+		using var vm = new GameViewModel(_ => ai);
+
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		vm.UndoCommand.Execute(null);
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+
+		Assert.Equal(2, vm.BlackScore);
+		Assert.Equal(2, vm.WhiteScore);
+
+		await TestWait.UntilAsync(() => !vm.IsAIThinking, "IsAIThinking が解除されませんでした");
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		await TestWait.UntilAsync(() => ai.CallCount >= 1, "AI の着手計算が始まりませんでした");
+		// 「2 本目が走らないこと」の否定系検証のため、遅延 + AI 待機を過ぎるまで固定時間待つ
+		await Task.Delay(1000);
+		gate.Set();
+
+		Assert.Equal(1, ai.CallCount);
+	}
+
+	/// <summary>
+	/// 着手直後の AI の待機中は「戻す」を実行できないことを確認する（Issue #261）。
+	/// パス条件: IsAIThinking が true で、UndoCommand.CanExecute が false であること。
+	/// </summary>
+	[Fact]
+	public void UndoCommand_CanExecute_FalseDuringAiDelay()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+
+		Assert.True(vm.IsAIThinking);
+		Assert.False(vm.UndoCommand.CanExecute(null));
+	}
+
+	/// <summary>
+	/// 新規ゲームの AI 準備中に前の盤面へ着手し、待機明けに AI が未生成だった場合でも、
+	/// 準備完了後の新しいゲームが思考中のまま固まらないことを確認する（Issue #261）。
+	/// 準備中に着手できること自体は Issue #286 で扱う。
+	/// パス条件: 準備完了後に IsAIThinking が false で、UndoCommand.CanExecute が true になること。
+	/// </summary>
+	[Fact]
+	public async Task MoveWhilePreparingAI_DoesNotLeaveNewGameThinking()
+	{
+		using var gate = new ManualResetEventSlim(true);
+		using var vm = new GameViewModel(d =>
+		{
+			gate.Wait(Timeout);
+			return new FakeAI(d);
+		});
+
+		gate.Reset();
+		var starting = vm.StartNewGameAsync();
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		await TestWait.UntilAsync(() => !vm.IsGameInProgress, "AI 未生成の検出に至りませんでした");
+		gate.Set();
+		await starting;
+
+		Assert.False(vm.IsAIThinking);
+		Assert.True(vm.UndoCommand.CanExecute(null));
+	}
+
+	/// <summary>
+	/// 待機が終わった後、継続が実行される前にゲームが中断された場合、キャンセル済みの AI 処理が
+	/// 状態を書き換えないことを確認する（PR #289 レビュー）。
+	/// パス条件: 継続の実行後も StatusMessage が中断直後のままで、IsAIThinking が false であること。
+	/// </summary>
+	[Fact]
+	public void CanceledAiTurn_DoesNotTouchStateAfterModeChange()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+		vm.HumanColorIndex = 1; // 人間=白。中断後の初期盤面は AI（黒）の手番になる
+		WaitForPieceCount(vm, 5);
+
+		var context = new QueuedSynchronizationContext();
+		var original = SynchronizationContext.Current;
+		try
+		{
+			SynchronizationContext.SetSynchronizationContext(context);
+			vm.SquareClickedCommand.Execute(vm.BoardSquares.First(sq => sq.IsValidMove).Position);
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext(original);
+		}
+		// 反転アニメーションと手番の待機の 2 つが完了し、継続が保留されるまで待つ
+		TestWait.Until(() => context.PendingCount == 2, "待機が完了しませんでした");
+
+		vm.GameMode = GameMode.CpuVsCpu;
+		string statusAfterChange = vm.StatusMessage;
+		context.RunPending();
+
+		Assert.Equal(statusAfterChange, vm.StatusMessage);
+		Assert.False(vm.IsAIThinking);
 	}
 
 	/// <summary>
@@ -1323,6 +1446,26 @@ file sealed class ErrorFakeAI : IAIStrategy
 	{
 		_errored.Set();
 		throw new InvalidOperationException("AI エラーのシミュレーション");
+	}
+}
+
+/// <summary>
+/// gate が解放されるまで GetBestMove をブロックし、呼び出し回数を記録する AI モック。
+/// AI の着手計算が二重起動していないか（Issue #261）の検証に使用する。
+/// </summary>
+file sealed class GatedCountingAI(ManualResetEventSlim gate) : IAIStrategy
+{
+	private int _callCount;
+
+	public DifficultyLevel Difficulty => DifficultyLevel.Medium;
+	public string EngineName => "AI: GatedCounting";
+	public int CallCount => Volatile.Read(ref _callCount);
+
+	public Position GetBestMove(Board board, PlayerColor playerColor)
+	{
+		Interlocked.Increment(ref _callCount);
+		gate.Wait(TimeSpan.FromSeconds(10));
+		return OthelloRules.GetValidMoves(board, playerColor)[0];
 	}
 }
 
