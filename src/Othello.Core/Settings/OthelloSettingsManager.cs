@@ -33,8 +33,14 @@ public static class OthelloSettingsManager
 		try
 		{
 			var json = File.ReadAllText(filePath);
-			return JsonSerializer.Deserialize<OthelloSettings>(json, Options)
-				   ?? new OthelloSettings();
+			var settings = JsonSerializer.Deserialize<OthelloSettings>(json, Options)
+						   ?? new OthelloSettings();
+			// 1 秒に切り上げると即時の自動着手と変わらないため、下限未満はデフォルト値にする（Issue #263）
+			if (settings.TimeLimitSeconds < OthelloSettings.MinTimeLimitSeconds)
+				settings.TimeLimitSeconds = OthelloSettings.DefaultTimeLimitSeconds;
+			else if (settings.TimeLimitSeconds > OthelloSettings.MaxTimeLimitSeconds)
+				settings.TimeLimitSeconds = OthelloSettings.MaxTimeLimitSeconds;
+			return settings;
 		}
 		catch
 		{

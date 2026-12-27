@@ -202,8 +202,8 @@ public sealed partial class MainWindow : Window
 	{
 		if (int.TryParse(tb.Text, out int seconds) && seconds >= 1)
 			_viewModel.TimeLimitSeconds = seconds;
-		else
-			tb.Text = _viewModel.TimeLimitSeconds.ToString();
+		// ViewModel が範囲内へ丸めた結果が現在値と同じだと変更通知が出ないため、常に書き戻す
+		tb.Text = _viewModel.TimeLimitSeconds.ToString();
 	}
 
 	/// <summary>棋力統計リセットの確認ダイアログを表示し、「リセット」が選ばれたら true を返す。</summary>

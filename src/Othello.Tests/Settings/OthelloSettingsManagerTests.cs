@@ -62,6 +62,36 @@ public class OthelloSettingsManagerTests : IDisposable
 	}
 
 	/// <summary>
+	/// 上限を超える値を読み込むと上限に丸めることを確認する（Issue #263）。
+	/// パス条件: 5000 を読み込むと TimeLimitSeconds == 3600。
+	/// </summary>
+	[Fact]
+	public void Load_WhenTimeLimitExceedsMax_ClampsToMax()
+	{
+		File.WriteAllText(_tmpFile, "{ \"timeLimitSeconds\": 5000 }");
+
+		var loaded = OthelloSettingsManager.Load(_tmpFile);
+
+		Assert.Equal(3600, loaded.TimeLimitSeconds);
+	}
+
+	/// <summary>
+	/// 範囲の境界値はそのまま読み込むことを確認する。
+	/// パス条件: 1 と 3600 が補正されないこと。
+	/// </summary>
+	[Theory]
+	[InlineData(1)]
+	[InlineData(3600)]
+	public void Load_WhenTimeLimitIsBoundary_KeepsValue(int stored)
+	{
+		File.WriteAllText(_tmpFile, $"{{ \"timeLimitSeconds\": {stored} }}");
+
+		var loaded = OthelloSettingsManager.Load(_tmpFile);
+
+		Assert.Equal(stored, loaded.TimeLimitSeconds);
+	}
+
+	/// <summary>
 	/// OthelloSettings のデフォルトコンストラクタで TimeLimitSeconds が 30 になることを確認する。
 	/// パス条件: new OthelloSettings().TimeLimitSeconds == 30。
 	/// </summary>

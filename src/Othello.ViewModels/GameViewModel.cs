@@ -127,7 +127,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		get => _timeLimitSeconds;
 		set
 		{
-			if (value < 1) value = 1;
+			value = Math.Clamp(value, OthelloSettings.MinTimeLimitSeconds, OthelloSettings.MaxTimeLimitSeconds);
 			// 入力欄はフォーカスを失うたびに値を書き戻すため、変化がなければカウントダウンを維持する
 			if (SetProperty(ref _timeLimitSeconds, value))
 				RestartTurnTimer();
