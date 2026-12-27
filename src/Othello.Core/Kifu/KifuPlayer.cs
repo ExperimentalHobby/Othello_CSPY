@@ -78,8 +78,14 @@ public sealed class KifuPlayer
 
 		foreach (var move in kifu.Moves)
 		{
-			if (!move.IsPass && move.Row.HasValue && move.Col.HasValue)
+			if (!move.IsPass)
+			{
+				// 非パス手に row/col が欠けた棋譜を黙って読み飛ばすと検証を通過し、再生時に例外となる（Issue #262）
+				if (!move.Row.HasValue || !move.Col.HasValue)
+					throw new InvalidOperationException("非パス手に row/col がありません。");
+
 				OthelloRules.MakeMove(board, new Models.Position(move.Row.Value, move.Col.Value), move.Player);
+			}
 			// パスは盤面変化なし → クローンをそのまま追加
 			states.Add(board.Clone());
 		}
