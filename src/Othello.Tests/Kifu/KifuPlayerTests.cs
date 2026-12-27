@@ -123,6 +123,21 @@ public class KifuPlayerTests
 	}
 
 	/// <summary>
+	/// isPass:false で row/col が欠落した手を含む棋譜から KifuPlayer を生成すると例外になることを確認する
+	/// （Issue #262: 黙って読み飛ばさない）。
+	/// パス条件: InvalidOperationException がスローされること。
+	/// </summary>
+	[Fact]
+	public void Constructor_NonPassMoveWithoutRowCol_ThrowsInvalidOperationException()
+	{
+		var record = new KifuRecord(1, DateTimeOffset.Now,
+			PlayerColor.Black, DifficultyLevel.Easy,
+			null, [new KifuMove(PlayerColor.Black)], new KifuFinalScore(2, 2));
+
+		Assert.Throws<InvalidOperationException>(() => new KifuPlayer(record));
+	}
+
+	/// <summary>
 	/// パスを含む棋譜を StepForward しても例外なく進めることを確認する。
 	/// パス条件: パス手を含む全手を StepForward で消化できること。
 	/// </summary>

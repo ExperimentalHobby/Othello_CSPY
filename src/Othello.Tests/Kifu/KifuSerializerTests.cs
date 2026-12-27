@@ -154,6 +154,48 @@ public class KifuSerializerTests
 	}
 
 	/// <summary>
+	/// isPass:false なのに row/col が両方欠落した手を含む棋譜 JSON を渡すと Deserialize が null を返すことを確認する
+	/// （Issue #262: 黙って読み飛ばされ検証を通過し、再生時に例外で終了していた不具合の回帰テスト）。
+	/// パス条件: 戻り値が null であること。
+	/// </summary>
+	[Fact]
+	public void Deserialize_NonPassMoveWithoutRowCol_ReturnsNull()
+	{
+		var record = new KifuRecord(1, DateTimeOffset.Now,
+			PlayerColor.Black, DifficultyLevel.Medium,
+			Result: null,
+			Moves: [new KifuMove(PlayerColor.Black, Row: null, Col: null, IsPass: false)],
+			FinalScore: new KifuFinalScore(2, 2));
+		var json = KifuSerializer.Serialize(record);
+
+		var result = KifuSerializer.Deserialize(json);
+
+		Assert.Null(result);
+	}
+
+	/// <summary>
+	/// isPass:false で row と col のどちらか片方だけが欠落した手を含む棋譜 JSON でも Deserialize が null を返すことを確認する
+	/// （Issue #262）。
+	/// パス条件: 戻り値が null であること。
+	/// </summary>
+	[Theory]
+	[InlineData(2, null)]
+	[InlineData(null, 3)]
+	public void Deserialize_NonPassMoveWithPartialRowCol_ReturnsNull(int? row, int? col)
+	{
+		var record = new KifuRecord(1, DateTimeOffset.Now,
+			PlayerColor.Black, DifficultyLevel.Medium,
+			Result: null,
+			Moves: [new KifuMove(PlayerColor.Black, row, col, IsPass: false)],
+			FinalScore: new KifuFinalScore(2, 2));
+		var json = KifuSerializer.Serialize(record);
+
+		var result = KifuSerializer.Deserialize(json);
+
+		Assert.Null(result);
+	}
+
+	/// <summary>
 	/// moves 配列に null 要素を含む JSON を渡すと Deserialize が null を返すことを確認する
 	/// （Issue #190: 手動編集等で moves:[null] のような JSON を渡すと NullReferenceException が
 	/// 送出されていた不具合の回帰テスト）。
