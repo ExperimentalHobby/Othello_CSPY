@@ -1,7 +1,7 @@
 namespace Technopro.Othello.Tests.ViewModels;
 
-using System.Collections.Concurrent;
 using System.Diagnostics;
+using Technopro.Othello.Tests.Helpers;
 using Technopro.Othello.ViewModels;
 
 /// <summary>
@@ -103,25 +103,6 @@ public class TurnTimerServiceTests
 	}
 
 	/// <summary>
-	/// Post された継続を即時実行せず保持する SynchronizationContext。
-	/// 「待機は完了したが、継続はまだ実行されていない」状態をテストで作るために使う。
-	/// </summary>
-	private sealed class QueuedSynchronizationContext : SynchronizationContext
-	{
-		private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _queue = new();
-
-		public bool HasPending => !_queue.IsEmpty;
-
-		public override void Post(SendOrPostCallback d, object? state) => _queue.Enqueue((d, state));
-
-		public void RunPending()
-		{
-			while (_queue.TryDequeue(out var item))
-				item.Callback(item.State);
-		}
-	}
-
-	/// <summary>
 	/// 待機完了後、継続が実行される前に Stop した場合、古いタイマーが通知しないことを確認する（Issue #260）。
 	/// パス条件: Stop の Tick(0) より後に Tick が発火せず、Expired も発火しないこと。
 	/// </summary>
@@ -140,7 +121,7 @@ public class TurnTimerServiceTests
 		{
 			SynchronizationContext.SetSynchronizationContext(context);
 			timer.Start(1);
-			Assert.True(SpinWait.SpinUntil(() => context.HasPending, 5000), "待機が完了しませんでした");
+			Assert.True(SpinWait.SpinUntil(() => context.PendingCount > 0, 5000), "待機が完了しませんでした");
 
 			timer.Stop();
 			context.RunPending();
