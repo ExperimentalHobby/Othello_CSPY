@@ -449,6 +449,47 @@ public class TimeLimitTests
 	// ===== SaveTimeLimitSettings の永続化結合テスト =====
 
 	/// <summary>
+	/// 0 以下の timeLimitSeconds を持つ設定ファイルから GameViewModel を生成すると、
+	/// デフォルト値になることを確認する（Issue #263）。
+	/// パス条件: TimeLimitSeconds == 30。
+	/// </summary>
+	[Theory]
+	[InlineData(-5)]
+	[InlineData(0)]
+	public void Constructor_NonPositiveTimeLimitInFile_UsesDefault(int stored)
+	{
+		var tmpFile = Path.Combine(Path.GetTempPath(), $"othello_settings_test_{Guid.NewGuid():N}.json");
+		try
+		{
+			File.WriteAllText(tmpFile, $"{{ \"timeLimitSeconds\": {stored} }}");
+
+			var vm = new GameViewModel(d => new FakeAI(d), settingsFilePath: tmpFile);
+
+			Assert.Equal(30, vm.TimeLimitSeconds);
+			vm.Dispose();
+		}
+		finally
+		{
+			if (File.Exists(tmpFile))
+				File.Delete(tmpFile);
+		}
+	}
+
+	/// <summary>
+	/// setter に上限を超える値を入れると上限に丸めることを確認する（Issue #263）。
+	/// パス条件: 5000 を設定すると TimeLimitSeconds == 3600。
+	/// </summary>
+	[Fact]
+	public void TimeLimitSeconds_AboveMax_ClampsToMax()
+	{
+		var vm = MakeVm(DifficultyLevel.Medium);
+
+		vm.TimeLimitSeconds = 5000;
+
+		Assert.Equal(3600, vm.TimeLimitSeconds);
+	}
+
+	/// <summary>
 	/// SaveTimeLimitSettings() で保存した TimeLimitSeconds が、
 	/// 同じ設定ファイルパスを指す別の GameViewModel インスタンス（settings 省略 = Load() 経由）
 	/// に正しく反映されることを確認する。
