@@ -492,7 +492,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		SquareClickedCommand = new RelayCommand<Position>(SquareClicked);
 
 		_undoCommand = new RelayCommand(OnUndo, () =>
-			!IsCpuVsCpu && _engine.GameState.IsGameInProgress() && !IsAIThinking);
+			!IsCpuVsCpu && _engine.GameState.IsGameInProgress() && !IsAIThinking && HasHumanMove());
 		_pauseCommand = new RelayCommand(() => IsPaused = !_isPaused);
 
 		InitializeBoard();
@@ -500,6 +500,12 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		if (!startDeferred)
 			StartNewGame();
 	}
+
+	/// <summary>
+	/// 人間の着手（パスを除く）が 1 手以上あるか。無い間は「戻す」対象がない。
+	/// 人間が白のときは AI の初手だけが履歴にあるため、GameEngine.IsInitialState では判定できない（Issue #264）。
+	/// </summary>
+	private bool HasHumanMove() => _kifuMoves.Any(m => !m.IsPass && m.Player == HumanColor);
 
 	/// <summary>
 	/// 既定の AI 実装を生成する。Python サブプロセスを優先し、起動に失敗した場合は C# AI にフォールバックする。
@@ -521,14 +527,15 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 	}
 
 	/// <summary>
-	/// IsAIThinking / IsGameInProgress 変更時に Undo の CanExecute を再評価する。
+	/// IsAIThinking / IsGameInProgress 変更時、および着手・Undo・新規ゲーム（IsSettingsEditable の通知）の際に
+	/// Undo の CanExecute を再評価する。
 	/// <see cref="RelayCommand"/> は CommandManager.RequerySuggested を購読しないため、
 	/// WPF/WinUI3 いずれでも呼び出し元（本メソッド）からの明示的な通知が必須。
 	/// </summary>
 	protected override void OnPropertyChanged(string? propertyName = null)
 	{
 		base.OnPropertyChanged(propertyName);
-		if (propertyName is nameof(IsAIThinking) or nameof(IsGameInProgress) or nameof(IsCpuVsCpu))
+		if (propertyName is nameof(IsAIThinking) or nameof(IsGameInProgress) or nameof(IsCpuVsCpu) or nameof(IsSettingsEditable))
 			_undoCommand?.RaiseCanExecuteChanged();
 	}
 
