@@ -458,16 +458,136 @@ public class GameViewModelTests
 	// ========== #4: UndoCommand.CanExecute ==========
 
 	/// <summary>
-	/// ゲーム進行中かつ人間のターンでは UndoCommand.CanExecute が true を返すことを確認する。
-	/// パス条件: 初期状態（黒が先手、AI 非思考中）で CanExecute が true であること。
+	/// 一手も打っていない開始直後は「戻す」を実行できないことを確認する（Issue #264）。
+	/// パス条件: ゲーム進行中かつ AI 非思考中で、CanExecute が false であること。
 	/// </summary>
 	[Fact]
-	public void UndoCommand_CanExecute_TrueWhenHumanTurn()
+	public void UndoCommand_CanExecute_FalseBeforeFirstMove()
 	{
 		using var vm = new GameViewModel(d => new FakeAI(d));
 		// デフォルト: 人間=黒（先手）、ゲーム進行中、AI 非思考中
 		Assert.True(vm.IsGameInProgress);
 		Assert.False(vm.IsAIThinking);
+		Assert.False(vm.UndoCommand.CanExecute(null));
+	}
+
+	/// <summary>
+	/// 着手して AI が応答した後は「戻す」を実行できるようになり、画面に再評価が通知されることを確認する（Issue #264）。
+	/// パス条件: CanExecute が true で、最後の CanExecuteChanged の時点の CanExecute も true になること。
+	/// </summary>
+	[Fact]
+	public void UndoCommand_CanExecute_TrueAfterMoveAndAiResponse()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+		bool? notified = null;
+		vm.UndoCommand.CanExecuteChanged += (_, _) => notified = vm.UndoCommand.CanExecute(null);
+
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		WaitForPieceCount(vm, 6);
+		// IsAIThinking の値の更新から通知までには間があるため、最後の通知値は一致するまで待つ
+		TestWait.Until(() => !vm.IsAIThinking && notified == true, "最後の通知で「戻す」が有効になりませんでした");
+
+		Assert.True(vm.UndoCommand.CanExecute(null));
+	}
+
+	/// <summary>
+	/// 初手で相手がパスし手番が人間に残る場合も、「戻す」が有効になったと通知されることを確認する（Issue #264）。
+	/// パス条件: 最後の CanExecuteChanged の時点で CanExecute が true であること。
+	/// </summary>
+	[Fact]
+	public void UndoCommand_CanExecuteChanged_EnablesAfterMoveWithOpponentPass()
+	{
+		var board = new Board();
+		for (int r = 0; r < 8; r++)
+			for (int c = 0; c < 8; c++)
+				board.SetPiece(r, c, PlayerColor.Black);
+		board.SetPiece(0, 0, PlayerColor.Empty);
+		board.SetPiece(0, 1, PlayerColor.White);
+		board.SetPiece(7, 7, PlayerColor.Empty);
+		board.SetPiece(7, 6, PlayerColor.White);
+
+		using var vm = new GameViewModel(d => new FakeAI(d));
+		vm.LoadStateForTest(board, PlayerColor.Black);
+		bool? notified = null;
+		vm.UndoCommand.CanExecuteChanged += (_, _) => notified = vm.UndoCommand.CanExecute(null);
+
+		vm.SquareClickedCommand.Execute(new Position(0, 0));
+
+		Assert.True(notified);
+	}
+
+	/// <summary>
+	/// 「戻す」で初期盤面に戻ると、再び無効になったと通知されることを確認する（Issue #264）。
+	/// パス条件: Undo後の最後の CanExecuteChanged の時点と現在で CanExecute が false であること。
+	/// </summary>
+	[Fact]
+	public void UndoCommand_CanExecuteChanged_DisablesAfterUndoToInitial()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		WaitForPieceCount(vm, 6);
+		TestWait.Until(() => !vm.IsAIThinking, "AI の手番が終わりませんでした");
+		bool? notified = null;
+		vm.UndoCommand.CanExecuteChanged += (_, _) => notified = vm.UndoCommand.CanExecute(null);
+
+		vm.UndoCommand.Execute(null);
+
+		Assert.False(notified);
+		Assert.False(vm.UndoCommand.CanExecute(null));
+	}
+
+	/// <summary>
+	/// 着手後に新規ゲームを始めると、無効になったと通知されることを確認する（Issue #264）。
+	/// パス条件: 新規ゲーム後の最後の CanExecuteChanged の時点と現在で CanExecute が false であること。
+	/// </summary>
+	[Fact]
+	public void UndoCommand_CanExecuteChanged_DisablesAfterNewGame()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+		vm.SquareClickedCommand.Execute(new Position(2, 3));
+		WaitForPieceCount(vm, 6);
+		TestWait.Until(() => !vm.IsAIThinking, "AI の手番が終わりませんでした");
+		bool? notified = null;
+		vm.UndoCommand.CanExecuteChanged += (_, _) => notified = vm.UndoCommand.CanExecute(null);
+
+		vm.StartNewGame();
+
+		Assert.False(notified);
+		Assert.False(vm.UndoCommand.CanExecute(null));
+	}
+
+	/// <summary>
+	/// 人間が白の場合、AI の初手直後は「戻す」を実行できないことを確認する（Issue #264）。
+	/// 戻しても AI が打ち直すだけで、人間には何も起きないように見えるため。
+	/// パス条件: AI の手番が終わった時点で CanExecute が false であること。
+	/// </summary>
+	[Fact]
+	public void UndoCommand_CanExecute_FalseAfterAiFirstMoveWhenHumanIsWhite()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+		vm.HumanColorIndex = 1;
+		WaitForPieceCount(vm, 5);
+		TestWait.Until(() => !vm.IsAIThinking, "AI の手番が終わりませんでした");
+
+		Assert.False(vm.UndoCommand.CanExecute(null));
+	}
+
+	/// <summary>
+	/// 人間が白の場合も、人間が着手して AI が応答した後は「戻す」を実行できることを確認する（Issue #264）。
+	/// パス条件: CanExecute が true であること。
+	/// </summary>
+	[Fact]
+	public void UndoCommand_CanExecute_TrueAfterHumanMoveWhenHumanIsWhite()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d));
+		vm.HumanColorIndex = 1;
+		WaitForPieceCount(vm, 5);
+		TestWait.Until(() => !vm.IsAIThinking, "AI の手番が終わりませんでした");
+
+		vm.SquareClickedCommand.Execute(vm.BoardSquares.First(sq => sq.IsValidMove).Position);
+		WaitForPieceCount(vm, 7);
+		TestWait.Until(() => !vm.IsAIThinking, "AI の手番が終わりませんでした");
+
 		Assert.True(vm.UndoCommand.CanExecute(null));
 	}
 
@@ -717,7 +837,7 @@ public class GameViewModelTests
 	/// 新規ゲームの AI 準備中に前の盤面へ着手し、待機明けに AI が未生成だった場合でも、
 	/// 準備完了後の新しいゲームが思考中のまま固まらないことを確認する（Issue #261）。
 	/// 準備中に着手できること自体は Issue #286 で扱う。
-	/// パス条件: 準備完了後に IsAIThinking が false で、UndoCommand.CanExecute が true になること。
+	/// パス条件: 準備完了後に IsAIThinking が false になること。
 	/// </summary>
 	[Fact]
 	public async Task MoveWhilePreparingAI_DoesNotLeaveNewGameThinking()
@@ -737,7 +857,6 @@ public class GameViewModelTests
 		await starting;
 
 		Assert.False(vm.IsAIThinking);
-		Assert.True(vm.UndoCommand.CanExecute(null));
 	}
 
 	/// <summary>
