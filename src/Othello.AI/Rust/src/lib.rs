@@ -668,6 +668,10 @@ fn best_move(board: &Board, player: i8, depth: i32) -> Option<(usize, usize)> {
     if moves.is_empty() {
         return None;
     }
+    // 合法手が 1 つなら探索しても結果は変わらない（Issue #265）
+    if moves.len() == 1 {
+        return Some(moves[0]);
+    }
 
     // ムーブオーダリングで枝刈り効率を上げる（再帰内と同じ降順安定ソート）
     moves.sort_by(|a, b| WEIGHTS[b.0][b.1].cmp(&WEIGHTS[a.0][a.1]));
@@ -865,6 +869,10 @@ fn best_move_timed(
     let mut moves = get_valid_moves(board, player);
     if moves.is_empty() {
         return None;
+    }
+    // 合法手が 1 つなら反復深化を回さない（Issue #265）
+    if moves.len() == 1 {
+        return Some(moves[0]);
     }
 
     let deadline = Instant::now() + Duration::from_millis(time_ms);
@@ -1419,6 +1427,55 @@ mod tests {
 
         let mv = best_move(&board, BLACK, 4).expect("should find a move");
         assert!(mv == (0, 0) || mv == (7, 7));
+    }
+
+    // ===== 合法手が 1 つだけの局面（Issue #265） =====
+
+    /// 白番・空きマス 55・合法手は (2, 5) のみの盤面を返す。
+    fn single_move_board() -> Board {
+        board_from_rows([
+            [0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 1, 0],
+            [0, 0, 1, 1, 1, 1, 0, 0],
+            [0, 0, 0, 1, 1, 0, 0, 0],
+            [0, 0, 2, 0, 1, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 0],
+        ])
+    }
+
+    /// パス条件: 深さ 10 でも (2, 5) が 200ms 未満で返ること（探索すると数秒かかる）。
+    /// 返る手は探索の有無で変わらないため、所要時間で判定する。
+    #[test]
+    fn best_move_returns_only_move_without_search() {
+        let board = single_move_board();
+        let start = Instant::now();
+
+        let mv = best_move(&board, WHITE, 10);
+
+        assert_eq!(mv, Some((2, 5)));
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(200),
+            "elapsed = {elapsed:?}"
+        );
+    }
+
+    /// パス条件: 制限時間 3000ms でも (2, 5) が 200ms 未満で返ること（反復深化すると時間切れまで戻らない）。
+    #[test]
+    fn best_move_timed_returns_only_move_without_search() {
+        let board = single_move_board();
+        let start = Instant::now();
+
+        let mv = best_move_timed(&board, WHITE, 60, 3000);
+
+        assert_eq!(mv, Some((2, 5)));
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(200),
+            "elapsed = {elapsed:?}"
+        );
     }
 
     // ===== トランスポジションテーブル（TT）意味論のテスト =====

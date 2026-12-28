@@ -9,6 +9,7 @@ test_othello.py - Python AI（board / evaluator / alpha_beta）の単体テス�
 
 import time
 import unittest
+from unittest import mock
 
 import ai as ai_module
 import alpha_beta_py
@@ -326,6 +327,38 @@ class AlphaBetaPyDirectCellValidationTests(unittest.TestCase):
 
         move = self.ai.get_best_move(board, BLACK, depth=4)
         self.assertIn(move, [(0, 0), (7, 7)])
+
+
+class SingleMoveEarlyReturnTests(unittest.TestCase):
+    """
+    合法手が 1 つだけの局面で、探索せずに即座に返すことを確認する（Issue #265）。
+    返る手は探索の有無で変わらないため、探索関数が呼ばれないことで判定する。
+    """
+
+    def setUp(self):
+        self.ai = alpha_beta_py.AlphaBetaAI()
+        # 白番・空きマス 55・合法手は (2, 5) のみ。
+        self.board = [[EMPTY] * BOARD_SIZE for _ in range(BOARD_SIZE)]
+        for r, c in ((2, 6), (3, 2), (3, 3), (3, 4), (3, 5), (4, 3), (4, 4), (5, 4)):
+            self.board[r][c] = BLACK
+        self.board[5][2] = WHITE
+
+    def test_fixed_depth_returns_only_move_without_search(self):
+        """パス条件: get_best_move が (2, 5) を返し、_alpha_beta が呼ばれないこと。"""
+        with mock.patch.object(self.ai, '_alpha_beta', wraps=self.ai._alpha_beta) as search:
+            move = self.ai.get_best_move(self.board, WHITE, depth=3)
+
+        self.assertEqual((2, 5), move)
+        search.assert_not_called()
+
+    def test_timed_returns_only_move_without_search(self):
+        """パス条件: get_best_move_timed が (2, 5) を返し、_get_best_move_at_depth が呼ばれないこと。"""
+        with mock.patch.object(self.ai, '_get_best_move_at_depth',
+                               wraps=self.ai._get_best_move_at_depth) as search:
+            move = self.ai.get_best_move_timed(self.board, WHITE, max_depth=3, time_ms=5000)
+
+        self.assertEqual((2, 5), move)
+        search.assert_not_called()
 
 
 class AiMainLoopTests(unittest.TestCase):

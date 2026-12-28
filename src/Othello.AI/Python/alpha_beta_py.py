@@ -154,6 +154,8 @@ class AlphaBetaAI:
         moves = get_valid_moves(board, player)
         if not moves:
             return None  # 有効手なし → 呼び出し元でパス処理を行う
+        if len(moves) == 1:
+            return moves[0]  # 合法手が 1 つなら探索しても結果は変わらない（Issue #265）
 
         # ムーブオーダリング: コーナーや辺など位置重みが高い手を先に探索することで
         # アルファベータの枝刈り効率を向上させる
@@ -206,6 +208,8 @@ class AlphaBetaAI:
         moves = get_valid_moves(board, player)
         if not moves:
             return None
+        if len(moves) == 1:
+            return moves[0]  # 合法手が 1 つなら反復深化を回さない（Issue #265）
 
         # Rust 版（best_move_timed）と一致させるため、deadline 設定前にソートして初期値を決める。
         # ソート前の moves[0]（行優先の先頭）は重みが最大とは限らないため、
