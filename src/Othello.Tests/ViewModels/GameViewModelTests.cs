@@ -473,21 +473,21 @@ public class GameViewModelTests
 
 	/// <summary>
 	/// 着手して AI が応答した後は「戻す」を実行できるようになり、画面に再評価が通知されることを確認する（Issue #264）。
-	/// パス条件: CanExecute が true で、CanExecuteChanged の発火時点の CanExecute にも true があること。
+	/// パス条件: CanExecute が true で、最後の CanExecuteChanged の時点の CanExecute も true になること。
 	/// </summary>
 	[Fact]
 	public void UndoCommand_CanExecute_TrueAfterMoveAndAiResponse()
 	{
 		using var vm = new GameViewModel(d => new FakeAI(d));
-		var notified = new List<bool>();
-		vm.UndoCommand.CanExecuteChanged += (_, _) => notified.Add(vm.UndoCommand.CanExecute(null));
+		bool? notified = null;
+		vm.UndoCommand.CanExecuteChanged += (_, _) => notified = vm.UndoCommand.CanExecute(null);
 
 		vm.SquareClickedCommand.Execute(new Position(2, 3));
 		WaitForPieceCount(vm, 6);
-		TestWait.Until(() => !vm.IsAIThinking, "AI の手番が終わりませんでした");
+		// IsAIThinking の値の更新から通知までには間があるため、最後の通知値は一致するまで待つ
+		TestWait.Until(() => !vm.IsAIThinking && notified == true, "最後の通知で「戻す」が有効になりませんでした");
 
 		Assert.True(vm.UndoCommand.CanExecute(null));
-		Assert.Contains(true, notified);
 	}
 
 	/// <summary>
