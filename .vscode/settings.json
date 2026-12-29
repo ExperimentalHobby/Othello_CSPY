@@ -6,7 +6,6 @@
 		"**/*.pyc": true,
 		"src/Othello.AI/Rust/target": true
 	},
-	"python.defaultInterpreterPath": "py",
 	"editor.insertSpaces": false,
 	"[python]": {
 		"editor.insertSpaces": true,
