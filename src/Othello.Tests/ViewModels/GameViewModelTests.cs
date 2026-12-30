@@ -5,6 +5,7 @@ using Technopro.Othello.Core.Kifu;
 using Technopro.Othello.Core.Models;
 using Technopro.Othello.Core.Rules;
 using Technopro.Othello.Tests.Helpers;
+using Technopro.Othello.Core.Settings;
 using Technopro.Othello.ViewModels;
 
 /// <summary>
@@ -1474,14 +1475,14 @@ public class GameViewModelTests
 	[Fact]
 	public void IsTimerWarning_ReflectsRemainingSecondsThreshold()
 	{
-		using var vm = new GameViewModel(d => new FakeAI(d), startDeferred: true)
+		using var vm = new GameViewModel(d => new FakeAI(d), startDeferred: true, settings: new OthelloSettings(), settingsFilePath: TestEnvironmentIsolation.NewSettingsFilePath())
 		{
 			IsTimeLimitEnabled = false,
 		};
 		vm.StartNewGame();
 		Assert.False(vm.IsTimerWarning);
 
-		using var vmWarning = new GameViewModel(d => new FakeAI(d), startDeferred: true)
+		using var vmWarning = new GameViewModel(d => new FakeAI(d), startDeferred: true, settings: new OthelloSettings(), settingsFilePath: TestEnvironmentIsolation.NewSettingsFilePath())
 		{
 			IsTimeLimitEnabled = true,
 			TimeLimitSeconds = 10,
@@ -1497,7 +1498,7 @@ public class GameViewModelTests
 	[Fact]
 	public void RemainingSecondsText_FormatsWithSecondsSuffix()
 	{
-		using var vm = new GameViewModel(d => new FakeAI(d), startDeferred: true)
+		using var vm = new GameViewModel(d => new FakeAI(d), startDeferred: true, settings: new OthelloSettings(), settingsFilePath: TestEnvironmentIsolation.NewSettingsFilePath())
 		{
 			IsTimeLimitEnabled = true,
 			TimeLimitSeconds = 15,

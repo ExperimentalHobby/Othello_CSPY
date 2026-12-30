@@ -36,6 +36,35 @@ public class OthelloSettingsManagerTests : IDisposable
 	}
 
 	/// <summary>
+	/// Save → Load で IsTimeLimitEnabled が元の値と一致することを確認する。
+	/// パス条件: Load 後の IsTimeLimitEnabled == true。
+	/// </summary>
+	[Fact]
+	public void SaveAndLoad_IsTimeLimitEnabled_RoundTrips()
+	{
+		OthelloSettingsManager.Save(new OthelloSettings { IsTimeLimitEnabled = true }, _tmpFile);
+
+		var loaded = OthelloSettingsManager.Load(_tmpFile);
+
+		Assert.True(loaded.IsTimeLimitEnabled);
+	}
+
+	/// <summary>
+	/// IsTimeLimitEnabled を持たない旧形式の設定ファイルは OFF として読み込むことを確認する。
+	/// パス条件: IsTimeLimitEnabled == false かつ TimeLimitSeconds == 45。
+	/// </summary>
+	[Fact]
+	public void Load_WhenEnabledFlagMissing_ReturnsDisabled()
+	{
+		File.WriteAllText(_tmpFile, "{ \"timeLimitSeconds\": 45 }");
+
+		var loaded = OthelloSettingsManager.Load(_tmpFile);
+
+		Assert.False(loaded.IsTimeLimitEnabled);
+		Assert.Equal(45, loaded.TimeLimitSeconds);
+	}
+
+	/// <summary>
 	/// ファイルが存在しない場合にデフォルト値（30 秒）を返すことを確認する。
 	/// パス条件: TimeLimitSeconds == 30。
 	/// </summary>
