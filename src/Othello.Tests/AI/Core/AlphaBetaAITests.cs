@@ -419,6 +419,61 @@ public class AlphaBetaAITests
 		Assert.Equal(new Position(2, 4), ai.PeekBestMoveForTest(hash, isMaximizing: false));
 	}
 
+	// ---- 終局評価の石差（Issue #267） --------------------------------------
+
+	/// <summary>先頭から <paramref name="blackCount"/> 個が黒、残りが白の盤面を返す。</summary>
+	private static Board BoardWithBlack(int blackCount)
+	{
+		var board = new Board();
+		for (int i = 0; i < Board.BoardSize * Board.BoardSize; i++)
+			board.SetPiece(i / Board.BoardSize, i % Board.BoardSize, i < blackCount ? PlayerColor.Black : PlayerColor.White);
+		return board;
+	}
+
+	private static int FinalScore(int blackCount, int depth = 0) =>
+		Evaluator.EvaluateFinal(BoardWithBlack(blackCount), PlayerColor.Black, depth);
+
+	/// <summary>パス条件: 石差 40 の勝ちが、石差 2 の勝ちより高く評価されること。</summary>
+	[Fact]
+	public void EvaluateFinal_BiggerWin_ScoresHigher() => Assert.True(FinalScore(52) > FinalScore(33));
+
+	/// <summary>パス条件: 石差 2 の負けが、石差 40 の負けより高く評価されること。</summary>
+	[Fact]
+	public void EvaluateFinal_NarrowerLoss_ScoresHigher() => Assert.True(FinalScore(31) > FinalScore(12));
+
+	/// <summary>パス条件: 残り深さが大きくても、石差が 2 多い勝ちのほうが高く評価されること。</summary>
+	[Fact]
+	public void EvaluateFinal_DiscDifference_OutranksRemainingDepth() =>
+		Assert.True(FinalScore(34, depth: 0) > FinalScore(33, depth: 60));
+
+	/// <summary>
+	/// どの手でも負ける局面で、石差が最も小さくなる手を選ぶことを確認する。
+	/// パス条件: (7,0) は 20 石差、(7,1) は 14 石差の負けになる局面で (7,1) を返すこと。
+	/// </summary>
+	[Fact]
+	public void GetBestMove_LostPosition_ChoosesNarrowestLoss()
+	{
+		string[] rows =
+		[
+			"12222202",
+			"12222202",
+			"12222222",
+			"11222220",
+			"22221121",
+			"22211121",
+			"11112211",
+			"00111111",
+		];
+		var board = new Board();
+		for (int r = 0; r < Board.BoardSize; r++)
+			for (int c = 0; c < Board.BoardSize; c++)
+				board.SetPiece(r, c, (PlayerColor)(rows[r][c] - '0'));
+
+		var move = new AlphaBetaAI().GetBestMoveAtDepthForTest(board, PlayerColor.White, 12);
+
+		Assert.Equal(new Position(7, 1), move);
+	}
+
 	// ---- 有効手 0 件 / 1 件の境界値（Issue #201） -----------------------------
 
 	/// <summary>

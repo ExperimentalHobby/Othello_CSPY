@@ -216,7 +216,7 @@ while (ゲーム進行中?) is (yes)
       :make_move() で盤面コピー＆着手;
       :get_valid_moves() で次の有効手を列挙;
       if (終局？\n両者とも有効手なし) then (yes)
-        :evaluate_final()\n勝利 +10000 / 敗北 −10000 / 引き分け 0;
+        :evaluate_final()\n勝利 10000+石差×100+depth / 敗北 −10000+石差×100−depth / 引き分け 0;
       elseif (葉ノード？\ndepth == 0) then (yes)
         :evaluate()\n位置重みスコア + Mobility スコア;
       else (再帰)
@@ -288,7 +288,7 @@ while (ゲーム進行中?) is (yes)
       :board.py: get_valid_moves(board, next_player)\n→ 次プレイヤーの有効手;
 
       if (終局？\n両者とも有効手なし) then (yes)
-        :evaluator.py: evaluate_final(board, player, depth)\n→ 勝利 +10000 / 敗北 −10000 / 引き分け 0;
+        :evaluator.py: evaluate_final(board, player, depth)\n→ 勝利 10000+石差×100+depth / 敗北 −10000+石差×100−depth / 引き分け 0;
       elseif (葉ノード？\ndepth == 0) then (yes)
         :evaluator.py: evaluate(board, player);
         note right
@@ -371,7 +371,7 @@ loop ゲーム進行中
         else 終局ノード（両者パス）
             ABPY -> EV : evaluate_final(board, player, depth)
             activate EV
-            EV --> ABPY : 勝利 +10000 / 敗北 -10000 / 引き分け 0
+            EV --> ABPY : 勝利 10000+石差×100+depth / 敗北 -10000+石差×100-depth / 引き分け 0
             deactivate EV
         end
     end
@@ -580,12 +580,12 @@ AI の有効手数 − 相手の有効手数
 
 ### 6-2. 終局評価（`evaluate_final`）
 
-両者ともに有効手がなくなった終局ノードで使用します。残り探索深さ `depth` を加算することで、同じ勝敗でも「より早く決まる勝ち」を高く、「より早く決まる負け」を低く評価します（AI は最短で勝ちにいき、負けは可能な限り引き延ばします）。
+両者ともに有効手がなくなった終局ノードで使用します。勝敗が同じなら石差を優先し（勝ちは広げ、負けは縮める）、石差も同じなら残り探索深さ `depth` で「早い勝ち」と「遅い負け」を選びます。石差は盤上の石の数の差（空きマスは数えない）で、負けでは負の値です。
 
 | 結果 | 返す値 |
 |------|--------|
-| AI の石が多い（勝利） | `+(10000 + depth)`（早い勝ちほど高評価） |
-| AI の石が少ない（敗北） | `−(10000 + depth)`（早い負けほど低評価） |
+| AI の石が多い（勝利） | `10000 + 石差×100 + depth` |
+| AI の石が少ない（敗北） | `−10000 + 石差×100 − depth` |
 | 同数（引き分け） | `0` |
 
 中盤評価値（最大でも数百程度）と桁を大きく離すことで、終局の勝敗を中盤評価より常に優先します。

@@ -93,7 +93,7 @@ loop 各有効手 (r, c)
     else 両者とも有効手なし（終局）
         AB -> EF : evaluate_final(board, player, depth)
         activate EF
-        EF --> AB : 勝ち: +(10000+depth)\n負け: -(10000+depth)\n引き分け: 0
+        EF --> AB : 勝ち: 10000+石差×100+depth\n負け: -10000+石差×100-depth\n引き分け: 0
         deactivate EF
     else 現在プレイヤーのみ有効手なし（パス）
         AB -> AB : alpha_beta(board, depth-1,\nα, β, !is_maximizing, player)

@@ -108,6 +108,25 @@ class RustPythonParityTests(unittest.TestCase):
                 py_timed, rust_timed,
                 msg=f"timed 不一致: player={player} board={board}")
 
+    def test_same_move_in_endgame_positions(self):
+        """
+        終局まで読み切る局面で、石差を含む終局評価が Rust と純 Python で一致することを確認する
+        （Issue #267）。
+        パス条件: 空き 10 マス以下の全局面で、固定深さ・反復深化とも同じ手を返すこと。
+        """
+        py = alpha_beta_py.AlphaBetaAI()
+        endgames = [(b, p) for b, p in self._positions(count=60)
+                    if sum(row.count(EMPTY) for row in b) <= 10]
+        self.assertGreater(len(endgames), 3)
+
+        for board, player in endgames:
+            fixed = othello_ai_rust.get_best_move(board, player, 14)
+            timed = othello_ai_rust.get_best_move_timed(board, player, 14, 120_000)
+            self.assertEqual(py.get_best_move(board, player, 14),
+                             tuple(fixed) if fixed is not None else None)
+            self.assertEqual(py.get_best_move_timed(board, player, 14, 120_000),
+                             tuple(timed) if timed is not None else None)
+
     def test_same_timed_move_at_deeper_depths(self):
         """
         反復深化の最善手オーダリングが効く深さでも、Rust と純 Python が同じ手を返すことを確認する

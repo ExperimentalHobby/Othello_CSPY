@@ -32,6 +32,9 @@ public static class Evaluator
 	internal const int DrawScore = 0;
 	internal const int DefeatScore = -10000;
 
+	/// <summary>終局評価で石差 1 に与える重み。残り探索深さより常に大きくする。</summary>
+	private const int DiscDiffWeight = 100;
+
 	private static readonly int[,] EvaluationWeights = new[,]
 	{
 		{  100, -20,  10,   5,   5,  10, -20,  100 },
@@ -205,14 +208,17 @@ public static class Evaluator
 
 	/// <summary>
 	/// 終局時の最終評価。
-	/// depth（残り探索深さ）を加算して早い勝ちを選好・遅い負けを選好する。
+	/// 勝敗を最優先し、次に石差（Issue #267）、最後に depth（残り探索深さ）で早い勝ち・遅い負けを選好する。
+	/// 石差は盤上の石の数の差で、空きマスは数えない。
 	/// Python の evaluate_final(board, player, depth) と同じ挙動。
 	/// </summary>
 	public static int EvaluateFinal(Board board, PlayerColor aiPlayer, int depth = 0)
 	{
-		var (winner, _, _) = OthelloRules.GetGameResult(board);
-		if (winner == aiPlayer) return VictoryScore + depth;
+		var (winner, blackCount, whiteCount) = OthelloRules.GetGameResult(board);
 		if (winner == null) return DrawScore;
-		return DefeatScore - depth;
+		var discDiff = aiPlayer == PlayerColor.Black ? blackCount - whiteCount : whiteCount - blackCount;
+		return winner == aiPlayer
+			? VictoryScore + discDiff * DiscDiffWeight + depth
+			: DefeatScore + discDiff * DiscDiffWeight - depth;
 	}
 }
