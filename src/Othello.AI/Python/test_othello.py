@@ -1101,7 +1101,7 @@ class TranspositionTableTests(unittest.TestCase):
         self.ai._alpha_beta_timed(board, 2, alpha, beta, False, BLACK, deadline, tt)
 
         key = (alpha_beta_py._zobrist_hash(board), False)
-        _, _, node_type = tt[key]
+        node_type = tt[key][2]
         self.assertNotEqual(node_type, alpha_beta_py._NodeType.EXACT)
 
     def test_terminal_game_over_node_is_not_cached(self):
@@ -1129,6 +1129,75 @@ class TranspositionTableTests(unittest.TestCase):
 
         key = (alpha_beta_py._zobrist_hash(board), True)
         self.assertNotIn(key, tt)
+
+
+class BestMoveOrderingTests(unittest.TestCase):
+    """置換表に保存した最善手を使うムーブオーダリングのテスト（Issue #266）。"""
+
+    def test_cutoff_move_is_stored_in_tt(self):
+        """枝刈り（βカット）を起こした手が置換表の項目に保存されることを確認する。
+        パス条件: 最初の候補手で必ず βカットする窓で探索すると、項目の最善手がその手になること。"""
+        board = make_initial_board()
+        tt = {}
+
+        alpha_beta_py.AlphaBetaAI()._alpha_beta_timed(
+            board, 1, -10**9, -10**9 + 1, True, BLACK, time.monotonic() + 60, tt)
+
+        entry = tt[(alpha_beta_py._zobrist_hash(board), True)]
+        self.assertEqual(entry[3], (2, 3))
+
+    def _first_searched_move(self, search):
+        """search() の実行中に最初に試された着手を返す。"""
+        with mock.patch.object(alpha_beta_py, 'make_move_with_flips',
+                               wraps=alpha_beta_py.make_move_with_flips) as spy:
+            search()
+        _, row, col, _ = spy.call_args_list[0].args
+        return (row, col)
+
+    def test_stored_move_is_searched_first(self):
+        """深さが足りず評価値を使えない項目でも、保存された手が最初に調べられることを確認する。
+        パス条件: 静的な並びで最後の手を保存しておくと、その手が最初に着手されること。"""
+        board = make_initial_board()
+        key = (alpha_beta_py._zobrist_hash(board), True)
+        tt = {key: (0, 0, alpha_beta_py._NodeType.EXACT, (5, 4))}
+
+        first = self._first_searched_move(lambda: alpha_beta_py.AlphaBetaAI()._alpha_beta_timed(
+            board, 1, float('-inf'), float('inf'), True, BLACK, time.monotonic() + 60, tt))
+
+        self.assertEqual(first, (5, 4))
+
+    def test_fail_low_node_keeps_previous_best_move(self):
+        """どの手も α を超えなかったノードでは、以前の最善手が残ることを確認する。
+        パス条件: 全ての手が fail-low する窓で探索しても、項目の最善手が保存済みの手のままであること。"""
+        board = make_initial_board()
+        key = (alpha_beta_py._zobrist_hash(board), True)
+        tt = {key: (0, 0, alpha_beta_py._NodeType.EXACT, (5, 4))}
+
+        alpha_beta_py.AlphaBetaAI()._alpha_beta_timed(
+            board, 2, 10**9, 10**9 + 1, True, BLACK, time.monotonic() + 60, tt)
+
+        self.assertEqual(tt[key][3], (5, 4))
+
+    def test_fail_low_node_without_previous_move_stores_none(self):
+        """以前の手がない fail-low ノードでは、最善手を保存しないことを確認する。
+        パス条件: 項目の最善手が None であること。"""
+        board = make_initial_board()
+        tt = {}
+
+        alpha_beta_py.AlphaBetaAI()._alpha_beta_timed(
+            board, 2, 10**9, 10**9 + 1, True, BLACK, time.monotonic() + 60, tt)
+
+        self.assertIsNone(tt[(alpha_beta_py._zobrist_hash(board), True)][3])
+
+    def test_root_searches_previous_best_move_first(self):
+        """反復深化のルートで、前の深さの最善手が最初に調べられることを確認する。
+        パス条件: 静的な並びで最後の手を前回の最善手として渡すと、その手が最初に着手されること。"""
+        board = make_initial_board()
+
+        first = self._first_searched_move(lambda: alpha_beta_py.AlphaBetaAI()._get_best_move_at_depth(
+            board, BLACK, 1, time.monotonic() + 60, {}, (5, 4)))
+
+        self.assertEqual(first, (5, 4))
 
 
 class TranspositionTableEquivalenceTests(unittest.TestCase):

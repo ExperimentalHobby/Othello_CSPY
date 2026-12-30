@@ -492,12 +492,14 @@ moves.sort(key=lambda m: WEIGHTS[m[0]][m[1]], reverse=True)
 
 Rust 実装も同じく位置重みの降順で **安定ソート**します（`moves.sort_by(|a, b| WEIGHTS[b.0][b.1].cmp(&WEIGHTS[a.0][a.1]))`）。安定ソートかつ手の列挙順（行優先）が一致するため、同じ重みの手の並び順も Python と揃い、両実装で同一の手が選ばれます。
 
+反復深化（`get_best_move_timed`）では、前の深さの最善手を先頭に移してから残りを位置重み順に探索します。深さが足りず評価値を使えない TT エントリでも、最善手は並び替えに使います。固定深さ探索は位置重み順のままです。
+
 ### 5-3. トランスポジションテーブル（TT）
 
 同一局面の再探索を省略するためのキャッシュです。Zobrist ハッシュを使い、C# 版 `AlphaBetaAI` と同じ意味論で実装されています。
 
 - **キー**: `(盤面の Zobrist ハッシュ, is_maximizing)` のタプル。手番の違いを区別するため `is_maximizing` を含める
-- **値**: `(score, depth, NodeType)` のタプル
+- **値**: `(score, depth, NodeType)` のタプル。反復深化では 4 番目に最善手 `best_move` を持つ（窓を改善しなかったノードは以前の手を残し、パスのノードは `None`）
 - **生存期間**: 1 回の探索呼び出し（`get_best_move` / `get_best_move_timed` の 1 回分）専用。呼び出しをまたいで永続化しない
 
 | `NodeType` | 意味 | 再利用条件 |
