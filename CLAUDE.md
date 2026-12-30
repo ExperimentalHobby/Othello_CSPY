@@ -16,7 +16,13 @@
 
 ```bash
 # Rust 拡張のビルド（実行には任意。未ビルド時は純 Python にフォールバック。parity テストには必須）
-pwsh -File src/Othello.AI/Rust/build_rust.ps1
+pwsh -File src/Othello.AI/Rust/build_rust.ps1                              # Windows
+
+# Linux は上のスクリプトを使わず、CI と同じく仮想環境へビルドする（以降の Python テストもこの仮想環境で実行する）
+python3 -m venv .venv
+source .venv/bin/activate
+pip install maturin==1.15.0
+maturin develop --release --manifest-path src/Othello.AI/Rust/Cargo.toml
 
 # ビルド（WinUI3 は -p:Platform=x64 を指定した場合のみ含まれる）
 dotnet build Othello.slnx
