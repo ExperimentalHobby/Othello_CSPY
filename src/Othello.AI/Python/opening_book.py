@@ -6,20 +6,27 @@ opening_book.py - Opening Book（定石集）
 モジュール読み込み時に board.py で実際に再生して各手の合法性を assert で検証してから
 盤面+手番をキーとする辞書 (_BOOK) に登録する。
 
-同一局面に対して複数の定石が異なる手を指定する場合は、先に登録された定石を優先し、
-後発の定石はその局面への登録をスキップする（シミュレーション自体は定石自身の手で継続する）。
-これにより手作業での枝分かれ管理が不要になる。
+同一局面に対して複数の定石が異なる手を指定する場合は、すべての手を候補として保持し、
+lookup のたびに乱数で 1 つ選ぶ（毎回同じ展開になるのを避ける。Issue #268）。
+定石ごとに手順を書くだけでよく、手作業での枝分かれ管理は不要。
 
 呼び出し元（ai.py）は Rust／純 Python どちらのバックエンドを使う場合でも
 この lookup() を経由するため、alpha_beta.py 等のバックエンド実装には一切手を加えない。
 """
 
+import random
+
 from board import BLACK, BOARD_SIZE, EMPTY, WHITE, get_valid_moves, make_move, opponent
 
-# 採用する定石（機械検証済み。詳細は docs/improvement-opening-book.md 参照）
+# 採用する定石（合法性は読み込み時に機械検証する。詳細は docs/improvement-opening-book.md 参照）
 OPENING_LINES = [
     {"name": "対角定石", "moves": ["f5", "d6", "c5", "f4"]},
     {"name": "並び定石", "moves": ["f5", "f4", "e3"]},
+    # 四大定石。手順は公開資料と照合済み（鼠は手順を確認できた資料が 1 件のみ）
+    {"name": "兎定石", "moves": ["f5", "d6", "c5", "f4", "e3"]},
+    {"name": "虎定石", "moves": ["f5", "d6", "c3", "d3", "c4"]},
+    {"name": "牛定石", "moves": ["f5", "f6", "e6", "f4", "e3"]},
+    {"name": "鼠定石", "moves": ["f5", "f4", "e3", "f6", "d3"]},
 ]
 
 
@@ -92,8 +99,8 @@ def build_book(lines):
         lines (list[dict]): {"name": str, "moves": list[str]} のリスト
 
     Returns:
-        dict[tuple[tuple[tuple[int, ...], ...], int], tuple[int, int]]:
-            (盤面キー, 手番) -> (row, col) の辞書
+        dict[tuple[tuple[tuple[int, ...], ...], int], list[tuple[int, int]]]:
+            (盤面キー, 手番) -> 候補 (row, col) のリスト（重複なし、登録順）の辞書
 
     Raises:
         AssertionError: 定石データ（対称変換後を含む）に非合法手が含まれる場合
@@ -112,8 +119,10 @@ def build_book(lines):
                     f"player={player} valid_moves={valid_moves}"
                 )
                 key = (_board_key(board), player)
-                # 先に登録された定石を優先する（後発の重複キーは登録をスキップ）
-                book.setdefault(key, (r, c))
+                # 同じ局面の候補はすべて残す（lookup がこの中から選ぶ。Issue #268）
+                candidates = book.setdefault(key, [])
+                if (r, c) not in candidates:
+                    candidates.append((r, c))
                 board = make_move(board, r, c, player)
                 player = opponent(player)
     return book
@@ -123,15 +132,18 @@ def build_book(lines):
 _BOOK = build_book(OPENING_LINES)
 
 
-def lookup(board, player):
+def lookup(board, player, rng=random):
     """
     現在の盤面・手番に対応する定石の着手を返す。
 
     Args:
         board (list[list[int]]): 現在の盤面
         player (int): 手番のプレイヤーの色
+        rng (random.Random): 候補が複数あるときの選択に使う乱数。テストではシードを固定して渡す
 
     Returns:
         tuple[int, int] | None: 定石の着手 (row, col)、定石にない局面では None
     """
-    return _BOOK.get((_board_key(board), player))
+    candidates = _BOOK.get((_board_key(board), player))
+    # 暗号用途ではなく展開を変えるためだけの乱数のため nosec。
+    return rng.choice(candidates) if candidates else None  # nosec B311
