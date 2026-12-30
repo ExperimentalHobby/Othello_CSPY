@@ -17,4 +17,7 @@ public class OthelloSettings
 
 	/// <summary>人間プレイヤーの 1 手あたりの制限時間（秒）。</summary>
 	public int TimeLimitSeconds { get; set; } = DefaultTimeLimitSeconds;
+
+	/// <summary>制限時間モードが有効かどうか。AI の思考時間（難易度で決まる）とは独立したユーザーの選択。</summary>
+	public bool IsTimeLimitEnabled { get; set; }
 }

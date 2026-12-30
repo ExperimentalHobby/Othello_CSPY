@@ -15,6 +15,13 @@ internal static class TestEnvironmentIsolation
 	internal static string IsolatedDirectory { get; } = Path.Combine(
 		Path.GetTempPath(), "OthelloCspyTests", Environment.ProcessId.ToString());
 
+	/// <summary>
+	/// テストごとに別の設定ファイルパスを返す。制限時間の切り替えは保存を伴うため、
+	/// 切り替えるテストが既定パスを共有すると、他のテストが ON の状態で起動してしまう。
+	/// </summary>
+	internal static string NewSettingsFilePath() =>
+		Path.Combine(IsolatedDirectory, $"settings_{Guid.NewGuid():N}.json");
+
 	/// <summary>テストアセンブリのロード時に一度だけ実行され、既定パスを差し替える。</summary>
 	[ModuleInitializer]
 	internal static void Initialize()

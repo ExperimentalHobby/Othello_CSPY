@@ -9,7 +9,7 @@ using Technopro.Othello.ViewModels;
 
 /// <summary>
 /// GameViewModel の制限時間モード テスト。
-/// IsTimeLimitEnabled の難易度連動・タイマー起動・強制着手を検証する。
+/// IsTimeLimitEnabled が難易度に依存しないこと・タイマー起動・強制着手を検証する。
 /// </summary>
 public class TimeLimitTests
 {
@@ -23,7 +23,7 @@ public class TimeLimitTests
 	}
 
 	private static GameViewModel MakeVm(DifficultyLevel diff = DifficultyLevel.Medium)
-		=> new(d => new FakeAI(d), settings: new OthelloSettings()) { DifficultyIndex = (int)diff };
+		=> new(d => new FakeAI(d), settings: new OthelloSettings(), settingsFilePath: TestEnvironmentIsolation.NewSettingsFilePath()) { DifficultyIndex = (int)diff };
 
 	/// <summary>gate が閉じている間 AI 生成が完了しない ViewModel を作る（準備中の状態を再現する）。</summary>
 	private static GameViewModel MakeGatedVm(ManualResetEventSlim gate)
@@ -31,9 +31,9 @@ public class TimeLimitTests
 		{
 			gate.Wait(TimeSpan.FromSeconds(10));
 			return new FakeAI(d);
-		}, startDeferred: true, settings: new OthelloSettings());
+		}, startDeferred: true, settings: new OthelloSettings(), settingsFilePath: TestEnvironmentIsolation.NewSettingsFilePath());
 
-	// ===== IsTimeLimitEnabled の難易度連動 =====
+	// ===== IsTimeLimitEnabled と難易度の独立 =====
 
 	/// <summary>
 	/// 初期状態（Normal）で IsTimeLimitEnabled が false であることを確認する。
@@ -47,39 +47,30 @@ public class TimeLimitTests
 	}
 
 	/// <summary>
-	/// 難易度を Hard に変更すると IsTimeLimitEnabled が true になることを確認する。
-	/// パス条件: DifficultyIndex = 3 後 IsTimeLimitEnabled == true。
+	/// 難易度を Hard / Expert に変更しても、人間の制限時間は ON にならないことを確認する（Issue #269）。
+	/// パス条件: DifficultyIndex = 3 または 4 の後 IsTimeLimitEnabled == false。
 	/// </summary>
-	[Fact]
-	public void SetDifficulty_Hard_EnablesTimeLimit()
+	[Theory]
+	[InlineData(3)] // Hard
+	[InlineData(4)] // Expert
+	public void SetDifficulty_WithAiTimeLimit_KeepsTimeLimitDisabled(int difficultyIndex)
 	{
 		var vm = MakeVm(DifficultyLevel.Medium);
-		vm.DifficultyIndex = 3; // Hard（Beginner=0, Easy=1, Normal=2, Hard=3, Expert=4）
-		Assert.True(vm.IsTimeLimitEnabled);
+		vm.DifficultyIndex = difficultyIndex;
+		Assert.False(vm.IsTimeLimitEnabled);
 	}
 
 	/// <summary>
-	/// 難易度を Expert に変更すると IsTimeLimitEnabled が true になることを確認する（Issue #76 回帰）。
-	/// パス条件: DifficultyIndex = 4 後 IsTimeLimitEnabled == true。
+	/// 制限時間を ON にした後で難易度を下げても、ユーザーの選択が保持されることを確認する（Issue #269）。
+	/// パス条件: Hard → Easy 変更後も IsTimeLimitEnabled == true。
 	/// </summary>
 	[Fact]
-	public void SetDifficulty_Expert_EnablesTimeLimit()
-	{
-		var vm = MakeVm(DifficultyLevel.Medium);
-		vm.DifficultyIndex = 4; // Expert（Beginner=0, Easy=1, Normal=2, Hard=3, Expert=4）
-		Assert.True(vm.IsTimeLimitEnabled);
-	}
-
-	/// <summary>
-	/// 難易度を Easy に変更すると IsTimeLimitEnabled が false になることを確認する。
-	/// パス条件: Hard → Easy 変更後 IsTimeLimitEnabled == false。
-	/// </summary>
-	[Fact]
-	public void SetDifficulty_Easy_DisablesTimeLimit()
+	public void SetDifficulty_AfterEnablingTimeLimit_KeepsItEnabled()
 	{
 		var vm = MakeVm(DifficultyLevel.Hard);
+		vm.IsTimeLimitEnabled = true;
 		vm.DifficultyIndex = 1; // Easy（Beginner=0, Easy=1）
-		Assert.False(vm.IsTimeLimitEnabled);
+		Assert.True(vm.IsTimeLimitEnabled);
 	}
 
 	/// <summary>
@@ -87,12 +78,26 @@ public class TimeLimitTests
 	/// パス条件: Normal でも true にセットできること。
 	/// </summary>
 	[Fact]
-	public void ManualToggle_OverridesDifficultyDefault()
+	public void ManualToggle_EnablesTimeLimit()
 	{
 		var vm = MakeVm(DifficultyLevel.Medium);
 		Assert.False(vm.IsTimeLimitEnabled);
 		vm.IsTimeLimitEnabled = true;
 		Assert.True(vm.IsTimeLimitEnabled);
+	}
+
+	/// <summary>
+	/// 設定で制限時間が ON の場合、起動時から ON になり人間の手番でタイマーが動くことを確認する（Issue #269）。
+	/// パス条件: IsTimeLimitEnabled == true かつ RemainingSeconds == 30。
+	/// </summary>
+	[Fact]
+	public void Constructor_TimeLimitEnabledInSettings_StartsTimer()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d), settings: new OthelloSettings { IsTimeLimitEnabled = true }, settingsFilePath: TestEnvironmentIsolation.NewSettingsFilePath());
+		vm.StartNewGame();
+
+		Assert.True(vm.IsTimeLimitEnabled);
+		Assert.Equal(30, vm.RemainingSeconds);
 	}
 
 	// ===== TimeLimitSeconds =====
@@ -148,7 +153,7 @@ public class TimeLimitTests
 	[Fact]
 	public void TimerOn_FirstGameEver_HumanTurn_RemainingSeconds_EqualsTimeLimitSeconds()
 	{
-		var vm = new GameViewModel(d => new FakeAI(d), startDeferred: true, settings: new OthelloSettings());
+		var vm = new GameViewModel(d => new FakeAI(d), startDeferred: true, settings: new OthelloSettings(), settingsFilePath: TestEnvironmentIsolation.NewSettingsFilePath());
 		Assert.False(vm.IsGameInProgress);
 
 		vm.IsTimeLimitEnabled = true;
@@ -327,7 +332,7 @@ public class TimeLimitTests
 		{
 			remainingWhileCreating = current?.RemainingSeconds;
 			return new FakeAI(d);
-		}, startDeferred: true, settings: new OthelloSettings());
+		}, startDeferred: true, settings: new OthelloSettings(), settingsFilePath: TestEnvironmentIsolation.NewSettingsFilePath());
 		vm.IsTimeLimitEnabled = true;
 		vm.StartNewGame();
 		Assert.True(vm.IsTimerRunning); // 前提条件確認
@@ -508,6 +513,57 @@ public class TimeLimitTests
 			// settings を省略することで OthelloSettingsManager.Load(tmpFile) 経由の読み込みを強制する
 			var vm2 = new GameViewModel(d => new FakeAI(d), settingsFilePath: tmpFile);
 
+			Assert.Equal(42, vm2.TimeLimitSeconds);
+		}
+		finally
+		{
+			if (File.Exists(tmpFile))
+				File.Delete(tmpFile);
+		}
+	}
+
+	/// <summary>
+	/// 制限時間の ON/OFF を切り替えた時点で設定ファイルに保存され、次のインスタンスに引き継がれることを確認する。
+	/// パス条件: 新しいインスタンスの IsTimeLimitEnabled が切り替え後の値と一致すること。
+	/// </summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ToggleTimeLimit_ReflectsInNewInstance_ViaFile(bool enabled)
+	{
+		var tmpFile = Path.Combine(Path.GetTempPath(), $"othello_settings_test_{Guid.NewGuid():N}.json");
+		try
+		{
+			using var vm1 = new GameViewModel(d => new FakeAI(d), settings: new OthelloSettings { IsTimeLimitEnabled = !enabled }, settingsFilePath: tmpFile);
+			vm1.IsTimeLimitEnabled = enabled;
+
+			Assert.True(File.Exists(tmpFile));
+			using var vm2 = new GameViewModel(d => new FakeAI(d), settingsFilePath: tmpFile);
+			Assert.Equal(enabled, vm2.IsTimeLimitEnabled);
+		}
+		finally
+		{
+			if (File.Exists(tmpFile))
+				File.Delete(tmpFile);
+		}
+	}
+
+	/// <summary>
+	/// 秒数を保存しても、制限時間の ON/OFF が失われないことを確認する。
+	/// パス条件: 新しいインスタンスの IsTimeLimitEnabled == true かつ TimeLimitSeconds == 42。
+	/// </summary>
+	[Fact]
+	public void SaveTimeLimitSettings_KeepsEnabledState()
+	{
+		var tmpFile = Path.Combine(Path.GetTempPath(), $"othello_settings_test_{Guid.NewGuid():N}.json");
+		try
+		{
+			using var vm1 = new GameViewModel(d => new FakeAI(d), settings: new OthelloSettings { IsTimeLimitEnabled = true }, settingsFilePath: tmpFile);
+			vm1.TimeLimitSeconds = 42;
+			vm1.SaveTimeLimitSettings();
+
+			using var vm2 = new GameViewModel(d => new FakeAI(d), settingsFilePath: tmpFile);
+			Assert.True(vm2.IsTimeLimitEnabled);
 			Assert.Equal(42, vm2.TimeLimitSeconds);
 		}
 		finally

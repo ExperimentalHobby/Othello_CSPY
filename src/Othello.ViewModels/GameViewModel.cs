@@ -116,8 +116,9 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		get => _isTimeLimitEnabled;
 		set
 		{
-			if (SetProperty(ref _isTimeLimitEnabled, value))
-				RestartTurnTimer();
+			if (!SetProperty(ref _isTimeLimitEnabled, value)) return;
+			RestartTurnTimer();
+			SaveTimeLimitSettings();
 		}
 	}
 
@@ -135,12 +136,12 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 	}
 
 	/// <summary>
-	/// 現在の TimeLimitSeconds を設定ファイルに保存する。UI 層から TextBox 確定時に呼ぶ。
+	/// 制限時間の ON/OFF と秒数を設定ファイルに保存する。秒数は UI 層から TextBox 確定時に呼ぶ。
 	/// 保存に失敗しても例外は投げず、ログに残すのみとする（設定保存の失敗でゲームを止めないため）。
 	/// </summary>
 	public void SaveTimeLimitSettings()
 	{
-		bool saved = OthelloSettingsManager.Save(new OthelloSettings { TimeLimitSeconds = _timeLimitSeconds }, _settingsFilePath);
+		bool saved = OthelloSettingsManager.Save(new OthelloSettings { IsTimeLimitEnabled = _isTimeLimitEnabled, TimeLimitSeconds = _timeLimitSeconds }, _settingsFilePath);
 		if (!saved)
 			Debug.WriteLine("制限時間設定の保存に失敗しました。");
 	}
@@ -188,8 +189,6 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		set
 		{
 			if (!SetProperty(ref _difficulty, value)) return;
-			// 難易度に応じて制限時間モードのデフォルト値を更新する
-			IsTimeLimitEnabled = value.GetTimeLimitMs().HasValue;
 			RestartIfConfiguringBeforeFirstMove();
 		}
 	}
@@ -482,11 +481,11 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		_turnTimer.Tick += OnTurnTimerTick;
 		_turnTimer.Expired += OnTurnTimerExpired;
 
-		// 設定ファイルから制限時間を読み込む（注入されなければファイルまたはデフォルト 30 秒）
+		// 設定ファイルから制限時間を読み込む（注入されなければファイル、なければ OFF・30 秒）
 		var loadedSettings = settings ?? OthelloSettingsManager.Load(_settingsFilePath);
 		_timeLimitSeconds = loadedSettings.TimeLimitSeconds;
-		// 初期難易度（Medium）に従い制限時間モードは OFF
-		_isTimeLimitEnabled = _difficulty.GetTimeLimitMs().HasValue;
+		// setter を通すと読み込んだだけで書き戻してしまうため、フィールドへ直接代入する
+		_isTimeLimitEnabled = loadedSettings.IsTimeLimitEnabled;
 
 		NewGameCommand = new RelayCommand(() => _ = StartNewGameAsync());
 		SquareClickedCommand = new RelayCommand<Position>(SquareClicked);
