@@ -321,7 +321,7 @@ public class AlphaBetaAITests
 			isMaximizing: false, currentPlayer: PlayerColor.White, aiPlayer: PlayerColor.Black);
 
 		var hash = AlphaBetaAI.ComputeBoardHashForTest(board);
-		var entry = ai.PeekTranspositionTableEntryForTest(hash);
+		var entry = ai.PeekTranspositionTableEntryForTest(hash, isMaximizing: false);
 
 		Assert.NotNull(entry);
 		Assert.NotEqual("Exact", entry!.Value.NodeType);
@@ -343,9 +343,80 @@ public class AlphaBetaAITests
 			isMaximizing: true, currentPlayer: PlayerColor.Black, aiPlayer: PlayerColor.Black);
 
 		var hash = AlphaBetaAI.ComputeBoardHashForTest(board);
-		var entry = ai.PeekTranspositionTableEntryForTest(hash);
+		var entry = ai.PeekTranspositionTableEntryForTest(hash, isMaximizing: true);
 
 		Assert.Null(entry);
+	}
+
+	// ---- 置換表の最善手を使うムーブオーダリング（Issue #266） ----------------
+
+	/// <summary>初期局面を反復深化（deadline あり）で探索し、ルート局面の TT に残った最善手を返す。</summary>
+	private static Position? SearchInitialBoard(AlphaBetaAI ai, int depth, int alpha, int beta)
+	{
+		var board = new Board();
+		ai.AlphaBetaForTest(board, depth, alpha, beta, isMaximizing: true,
+			currentPlayer: PlayerColor.Black, aiPlayer: PlayerColor.Black,
+			deadline: long.MaxValue, keepTable: true);
+		return ai.PeekBestMoveForTest(AlphaBetaAI.ComputeBoardHashForTest(board), isMaximizing: true);
+	}
+
+	/// <summary>
+	/// 枝刈り（βカット）を起こした手が TT に保存されることを確認する。
+	/// パス条件: 最初の候補手で必ず βカットする窓で探索すると、最善手が (2, 3) になること。
+	/// </summary>
+	[Fact]
+	public void AlphaBeta_Cutoff_StoresCutoffMove()
+	{
+		var stored = SearchInitialBoard(new AlphaBetaAI(), 1, -1_000_000, -999_999);
+
+		Assert.Equal(new Position(2, 3), stored);
+	}
+
+	/// <summary>
+	/// 深さが足りず評価値を使えないエントリでも、保存された手が最初に調べられることを確認する。
+	/// パス条件: 最初の手で必ず βカットする窓で、保存される手が事前に仕込んだ (5, 4) であること。
+	/// </summary>
+	[Fact]
+	public void AlphaBeta_StoredBestMove_IsSearchedFirst()
+	{
+		var ai = new AlphaBetaAI();
+		ai.SeedBestMoveForTest(AlphaBetaAI.ComputeBoardHashForTest(new Board()), true, new Position(5, 4));
+
+		var stored = SearchInitialBoard(ai, 1, -1_000_000, -999_999);
+
+		Assert.Equal(new Position(5, 4), stored);
+	}
+
+	/// <summary>
+	/// どの手も α を超えなかったノードでは、以前の最善手が残ることを確認する。
+	/// パス条件: 全ての手が fail-low する窓で探索しても、最善手が (5, 4) のままであること。
+	/// </summary>
+	[Fact]
+	public void AlphaBeta_FailLow_KeepsPreviousBestMove()
+	{
+		var ai = new AlphaBetaAI();
+		ai.SeedBestMoveForTest(AlphaBetaAI.ComputeBoardHashForTest(new Board()), true, new Position(5, 4));
+
+		var stored = SearchInitialBoard(ai, 2, 1_000_000, 1_000_001);
+
+		Assert.Equal(new Position(5, 4), stored);
+	}
+
+	/// <summary>
+	/// 同じ盤面でも手番側が違うエントリは互いに上書きしないことを確認する（Python/Rust と同じキー）。
+	/// パス条件: 両方の手番側の最善手がそれぞれ保持されていること。
+	/// </summary>
+	[Fact]
+	public void TranspositionTable_SameBoardDifferentSide_KeepsBothEntries()
+	{
+		var ai = new AlphaBetaAI();
+		var hash = AlphaBetaAI.ComputeBoardHashForTest(new Board());
+
+		ai.SeedBestMoveForTest(hash, true, new Position(2, 3));
+		ai.SeedBestMoveForTest(hash, false, new Position(2, 4));
+
+		Assert.Equal(new Position(2, 3), ai.PeekBestMoveForTest(hash, isMaximizing: true));
+		Assert.Equal(new Position(2, 4), ai.PeekBestMoveForTest(hash, isMaximizing: false));
 	}
 
 	// ---- 有効手 0 件 / 1 件の境界値（Issue #201） -----------------------------

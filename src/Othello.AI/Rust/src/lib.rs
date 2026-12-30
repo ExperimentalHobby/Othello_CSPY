@@ -90,6 +90,9 @@ type TTKey = (u64, bool);
 /// 新規作成し、呼び出しをまたいで永続化しない。
 type TT = HashMap<TTKey, (i32, i32, NodeType)>;
 
+/// 反復深化用の TT。評価値に加えて最善手を持ち、次の深さで最初に探索する（Issue #266）。
+type TimedTT = HashMap<TTKey, (i32, i32, NodeType, Option<(usize, usize)>)>;
+
 /// TT のエントリ数上限の既定値。best_move_timed は反復深化の全深さで 1 つの TT を使い回すため、
 /// Expert 相当（探索深さ12・時間制限15秒）のように探索空間が大きいケースでは無制限に増え続け
 /// メモリを圧迫するリスクがある。上限に到達したら全クリアする（Issue #164）。TT はあくまで
@@ -98,11 +101,18 @@ type TT = HashMap<TTKey, (i32, i32, NodeType)>;
 const DEFAULT_MAX_TT_ENTRIES: usize = 2_000_000;
 
 /// TT へエントリを格納する。エントリ数が上限に達している場合は全クリアしてから格納する。
-fn store_entry(tt: &mut TT, key: TTKey, entry: (i32, i32, NodeType), max_entries: usize) {
+fn store_entry<E>(tt: &mut HashMap<TTKey, E>, key: TTKey, entry: E, max_entries: usize) {
     if tt.len() >= max_entries {
         tt.clear();
     }
     tt.insert(key, entry);
+}
+
+/// best が候補にあれば先頭へ移す。残りの順序（位置重み順）は保つ。
+fn move_to_front(moves: &mut [(usize, usize)], best: Option<(usize, usize)>) {
+    if let Some(i) = moves.iter().position(|&m| Some(m) == best) {
+        moves[..=i].rotate_right(1);
+    }
 }
 
 /// splitmix64: 決定的な擬似乱数生成器。Zobrist テーブルの生成にのみ使う小さな実装。
@@ -731,7 +741,7 @@ fn alpha_beta_timed(
     mut beta: i32,
     is_maximizing: bool,
     ctx: &TimedSearchContext,
-    tt: &mut TT,
+    tt: &mut TimedTT,
     board_hash: Option<u64>,
 ) -> TimedResult {
     if Instant::now() >= ctx.deadline {
@@ -740,7 +750,9 @@ fn alpha_beta_timed(
 
     let h = board_hash.unwrap_or_else(|| zobrist_hash(board));
     let key: TTKey = (h, is_maximizing);
-    if let Some(&(cached_score, cached_depth, node_type)) = tt.get(&key) {
+    let mut tt_move = None; // 前の深さで保存した最善手（Issue #266）
+    if let Some(&(cached_score, cached_depth, node_type, best)) = tt.get(&key) {
+        tt_move = best;
         if cached_depth >= depth {
             match node_type {
                 NodeType::Exact => return Ok(cached_score),
@@ -758,7 +770,7 @@ fn alpha_beta_timed(
         store_entry(
             tt,
             key,
-            (value, depth, NodeType::Exact),
+            (value, depth, NodeType::Exact, tt_move),
             DEFAULT_MAX_TT_ENTRIES,
         );
         return Ok(value);
@@ -795,20 +807,27 @@ fn alpha_beta_timed(
         } else {
             NodeType::Exact
         };
-        store_entry(tt, key, (value, depth, node_type), DEFAULT_MAX_TT_ENTRIES);
+        store_entry(
+            tt,
+            key,
+            (value, depth, node_type, None),
+            DEFAULT_MAX_TT_ENTRIES,
+        );
         return Ok(value);
     }
 
     moves.sort_by(|a, b| WEIGHTS[b.0][b.1].cmp(&WEIGHTS[a.0][a.1]));
+    move_to_front(&mut moves, tt_move);
     let original_alpha = alpha;
     let original_beta = beta;
+    let mut node_best_move = None;
 
     let value = if is_maximizing {
         let mut value = NEG_INF;
         for (r, c) in moves {
             let (next, flipped) = make_move_with_flips(board, r, c, current);
             let next_hash = zobrist_diff(h, r, c, current, &flipped);
-            value = value.max(alpha_beta_timed(
+            let score = alpha_beta_timed(
                 &next,
                 depth - 1,
                 alpha,
@@ -817,7 +836,11 @@ fn alpha_beta_timed(
                 ctx,
                 tt,
                 Some(next_hash),
-            )?);
+            )?;
+            if score > value {
+                value = score;
+                node_best_move = Some((r, c));
+            }
             alpha = alpha.max(value);
             if alpha >= beta {
                 break;
@@ -829,7 +852,7 @@ fn alpha_beta_timed(
         for (r, c) in moves {
             let (next, flipped) = make_move_with_flips(board, r, c, current);
             let next_hash = zobrist_diff(h, r, c, current, &flipped);
-            value = value.min(alpha_beta_timed(
+            let score = alpha_beta_timed(
                 &next,
                 depth - 1,
                 alpha,
@@ -838,7 +861,11 @@ fn alpha_beta_timed(
                 ctx,
                 tt,
                 Some(next_hash),
-            )?);
+            )?;
+            if score < value {
+                value = score;
+                node_best_move = Some((r, c));
+            }
             beta = beta.min(value);
             if alpha >= beta {
                 break;
@@ -854,7 +881,19 @@ fn alpha_beta_timed(
     } else {
         NodeType::Exact
     };
-    store_entry(tt, key, (value, depth, node_type), DEFAULT_MAX_TT_ENTRIES);
+    // どの手も窓を改善しなかった場合は、以前の深さの最善手を残す。
+    let failed = if is_maximizing {
+        value <= original_alpha
+    } else {
+        value >= original_beta
+    };
+    let best_move = if failed { tt_move } else { node_best_move };
+    store_entry(
+        tt,
+        key,
+        (value, depth, node_type, best_move),
+        DEFAULT_MAX_TT_ENTRIES,
+    );
     Ok(value)
 }
 
@@ -890,22 +929,25 @@ fn best_move_timed(
     // TT の各エントリは自身の残り探索深さを保持し、参照時に cached_depth >= depth で
     // 十分な深さかどうかを判定しているため、深さをまたいで使い回しても意味論は変わらない
     // （より深い探索の結果が同じキーに後から上書きされるだけ）。
-    let mut tt: TT = HashMap::new();
+    let mut tt: TimedTT = HashMap::new();
     // ルート盤面のハッシュは 1 回だけフル計算し、以降は各候補手について
     // zobrist_diff で差分更新する（Issue #121）。
     let root_hash = zobrist_hash(board);
+    let mut previous_best = None; // 前の深さの最善手。次の深さで最初に探索する
 
     'outer: for depth in 1..=max_depth {
         if Instant::now() >= deadline {
             break;
         }
 
-        let mut current_best = moves[0];
+        let mut ordered = moves.clone();
+        move_to_front(&mut ordered, previous_best);
+        let mut current_best = ordered[0];
         let mut current_best_score = NEG_INF;
         let mut alpha = NEG_INF;
         let beta = INF;
 
-        for &(r, c) in &moves {
+        for &(r, c) in &ordered {
             let (next, flipped) = make_move_with_flips(board, r, c, player);
             let next_hash = zobrist_diff(root_hash, r, c, player, &flipped);
             match alpha_beta_timed(
@@ -933,6 +975,7 @@ fn best_move_timed(
         }
 
         best = current_best;
+        previous_best = Some(current_best);
     }
 
     Some(best)
@@ -1658,5 +1701,56 @@ mod tests {
 
         let mv = best_move(&board, BLACK, 4).expect("should find a move");
         assert!(mv == (0, 0) || mv == (7, 7));
+    }
+
+    // ---- 置換表の最善手を使うムーブオーダリング（Issue #266） ----
+
+    fn search_initial(
+        depth: i32,
+        alpha: i32,
+        beta: i32,
+        tt: &mut TimedTT,
+    ) -> Option<(usize, usize)> {
+        let board = initial_board();
+        let ctx = TimedSearchContext {
+            ai_player: BLACK,
+            deadline: Instant::now() + Duration::from_secs(60),
+        };
+        alpha_beta_timed(&board, depth, alpha, beta, true, &ctx, tt, None).unwrap();
+        tt[&(zobrist_hash(&board), true)].3
+    }
+
+    fn tt_with_move(best: (usize, usize)) -> TimedTT {
+        let key = (zobrist_hash(&initial_board()), true);
+        HashMap::from([(key, (0, 0, NodeType::Exact, Some(best)))])
+    }
+
+    #[test]
+    fn cutoff_move_is_stored_in_tt() {
+        let mut tt = TimedTT::new();
+        let stored = search_initial(1, -1_000_000, -999_999, &mut tt);
+        assert_eq!(stored, Some((2, 3)));
+    }
+
+    #[test]
+    fn stored_move_is_searched_first() {
+        // 最初の手で必ず βカットする窓なので、保存される手 = 最初に調べた手
+        let mut tt = tt_with_move((5, 4));
+        let stored = search_initial(1, -1_000_000, -999_999, &mut tt);
+        assert_eq!(stored, Some((5, 4)));
+    }
+
+    #[test]
+    fn fail_low_node_keeps_previous_best_move() {
+        let mut tt = tt_with_move((5, 4));
+        let stored = search_initial(2, 1_000_000, 1_000_001, &mut tt);
+        assert_eq!(stored, Some((5, 4)));
+    }
+
+    #[test]
+    fn fail_low_node_without_previous_move_stores_none() {
+        let mut tt = TimedTT::new();
+        let stored = search_initial(2, 1_000_000, 1_000_001, &mut tt);
+        assert_eq!(stored, None);
     }
 }

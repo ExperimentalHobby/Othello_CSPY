@@ -58,6 +58,13 @@ def _store_entry(tt, key, entry, max_entries=None):
     tt[key] = entry
 
 
+def _move_to_front(moves, move):
+    """move が候補にあれば先頭へ移す。残りの順序（位置重み順）は保つ。"""
+    if move in moves:
+        moves.remove(move)
+        moves.insert(0, move)
+
+
 # Zobrist ハッシュ用の乱数テーブル。固定シードでモジュール読み込み時に 1 回だけ生成する。
 # board[r][c] の値（0=Empty, 1=Black, 2=White）がそのまま添字になる。
 # 暗号用途ではなく、C#/Rust 版と同一ハッシュ列を得るための決定論的乱数のため nosec。
@@ -217,6 +224,7 @@ class AlphaBetaAI:
         moves.sort(key=lambda m: WEIGHTS[m[0]][m[1]], reverse=True)
         deadline  = time.monotonic() + time_ms / 1000.0
         best_move = moves[0]  # ソート後の先頭（最大重みの手）を初期フォールバックとする
+        previous_best = None  # 前の深さの最善手。次の深さで最初に探索する（Issue #266）
 
         # 反復深化の全深さで 1 つの TT を使い回す（Issue #121）。
         # TT の各エントリは自身の残り探索深さを保持し、参照時に cached_depth >= depth で
@@ -228,16 +236,16 @@ class AlphaBetaAI:
             if time.monotonic() >= deadline:
                 break
             try:
-                result = self._get_best_move_at_depth(board, player, depth, deadline, tt)
+                result = self._get_best_move_at_depth(board, player, depth, deadline, tt, previous_best)
                 if result is not None:
-                    best_move = result
+                    best_move = previous_best = result
             except _TimeoutError:
                 # 探索途中でタイムアウト → 最後に完了した深さの結果を返す
                 break
 
         return best_move
 
-    def _get_best_move_at_depth(self, board, player, depth, deadline, tt):
+    def _get_best_move_at_depth(self, board, player, depth, deadline, tt, first_move=None):
         """指定した深さで最善手を探索する（時間切れ時は _TimeoutError を送出）。
         tt は呼び出し元（get_best_move_timed）が反復深化の全深さで使い回す TT。"""
         moves = get_valid_moves(board, player)
@@ -245,6 +253,7 @@ class AlphaBetaAI:
             return None
 
         moves.sort(key=lambda m: WEIGHTS[m[0]][m[1]], reverse=True)
+        _move_to_front(moves, first_move)
 
         best_move  = moves[0]
         best_score = float('-inf')
@@ -278,8 +287,9 @@ class AlphaBetaAI:
         h = board_hash if board_hash is not None else _zobrist_hash(board)
         key = (h, is_maximizing)
         entry = tt.get(key)
+        tt_move = None  # 前の深さで保存した最善手（Issue #266）
         if entry is not None:
-            cached_score, cached_depth, node_type = entry
+            cached_score, cached_depth, node_type, tt_move = entry
             if cached_depth >= depth:
                 if node_type == _NodeType.EXACT:
                     return cached_score
@@ -292,7 +302,7 @@ class AlphaBetaAI:
 
         if depth == 0:
             value = evaluate(board, ai_player)
-            _store_entry(tt, key, (value, depth, _NodeType.EXACT))
+            _store_entry(tt, key, (value, depth, _NodeType.EXACT, tt_move))
             return value
 
         current = ai_player if is_maximizing else opponent(ai_player)
@@ -318,19 +328,23 @@ class AlphaBetaAI:
             node_type = (_NodeType.UPPER_BOUND if value <= alpha
                          else _NodeType.LOWER_BOUND if value >= beta
                          else _NodeType.EXACT)
-            _store_entry(tt, key, (value, depth, node_type))
+            _store_entry(tt, key, (value, depth, node_type, None))
             return value
 
         moves.sort(key=lambda m: WEIGHTS[m[0]][m[1]], reverse=True)
+        _move_to_front(moves, tt_move)
         original_alpha = alpha
         original_beta  = beta
+        node_best_move = None
 
         if is_maximizing:
             value = float('-inf')
             for move in moves:
                 new_board, flipped = make_move_with_flips(board, move[0], move[1], current)
                 new_hash = _zobrist_diff(h, move, current, flipped)
-                value = max(value, self._alpha_beta_timed(new_board, depth - 1, alpha, beta, False, ai_player, deadline, tt, new_hash))
+                score = self._alpha_beta_timed(new_board, depth - 1, alpha, beta, False, ai_player, deadline, tt, new_hash)
+                if score > value:
+                    value, node_best_move = score, move
                 alpha = max(alpha, value)
                 if alpha >= beta:
                     break
@@ -339,7 +353,9 @@ class AlphaBetaAI:
             for move in moves:
                 new_board, flipped = make_move_with_flips(board, move[0], move[1], current)
                 new_hash = _zobrist_diff(h, move, current, flipped)
-                value = min(value, self._alpha_beta_timed(new_board, depth - 1, alpha, beta, True, ai_player, deadline, tt, new_hash))
+                score = self._alpha_beta_timed(new_board, depth - 1, alpha, beta, True, ai_player, deadline, tt, new_hash)
+                if score < value:
+                    value, node_best_move = score, move
                 beta = min(beta, value)
                 if alpha >= beta:
                     break
@@ -350,7 +366,10 @@ class AlphaBetaAI:
         node_type = (_NodeType.UPPER_BOUND if value <= original_alpha
                      else _NodeType.LOWER_BOUND if value >= original_beta
                      else _NodeType.EXACT)
-        _store_entry(tt, key, (value, depth, node_type))
+        # どの手も窓を改善しなかった場合、node_best_move は「ましに見えた手」でしかないため
+        # 以前の深さの最善手を残す。
+        failed = value <= original_alpha if is_maximizing else value >= original_beta
+        _store_entry(tt, key, (value, depth, node_type, tt_move if failed else node_best_move))
         return value
 
     def _alpha_beta(self, board, depth, alpha, beta, is_maximizing, ai_player, tt, board_hash=None):

@@ -19,9 +19,14 @@ public class AlphaBetaAI : IAIStrategy
 	/// </summary>
 	private enum NodeType { Exact, LowerBound, UpperBound }
 
-	/// <summary>TT エントリ。Score・Depth・IsMaximizing に加えノード種別を保存する。</summary>
-	private record struct TTEntry(int Score, int Depth, bool IsMaximizing, NodeType Type);
-	private Dictionary<ulong, TTEntry>? _transpositionTable;
+	/// <summary>
+	/// TT エントリ。評価値・深さ・ノード種別に加え、反復深化では次の深さで最初に探索する
+	/// 最善手を保存する（Issue #266）。
+	/// </summary>
+	private record struct TTEntry(int Score, int Depth, NodeType Type, Position? BestMove = null);
+
+	/// <summary>キーは Python/Rust と同じ「盤面ハッシュ + 手番側」。手番違いの上書きで並び順がずれないようにする。</summary>
+	private Dictionary<(ulong Hash, bool IsMaximizing), TTEntry>? _transpositionTable;
 
 	/// <summary>
 	/// TT のエントリ数上限の既定値。Expert 難易度（探索深さ12・時間制限15秒）のように
@@ -58,11 +63,11 @@ public class AlphaBetaAI : IAIStrategy
 	/// <summary>
 	/// TT へエントリを格納する。エントリ数が上限に達している場合は全クリアしてから格納する。
 	/// </summary>
-	private void StoreEntry(ulong hash, TTEntry entry)
+	private void StoreEntry((ulong Hash, bool IsMaximizing) key, TTEntry entry)
 	{
 		if (_transpositionTable!.Count >= _maxTranspositionTableEntries)
 			_transpositionTable.Clear();
-		_transpositionTable[hash] = entry;
+		_transpositionTable[key] = entry;
 	}
 
 	private static ulong[,,] InitZobristTable()
@@ -166,19 +171,24 @@ public class AlphaBetaAI : IAIStrategy
 		// TT の各エントリは自身の残り探索深さ（Depth）を保持し、参照時に tt.Depth >= depth で
 		// 十分な深さかどうかを判定しているため、深さをまたいで使い回しても意味論は変わらない
 		// （より深い探索の結果が同じキーに後から上書きされるだけ）。
-		_transpositionTable = new Dictionary<ulong, TTEntry>(capacity: 1 << 16);
+		_transpositionTable = new Dictionary<(ulong, bool), TTEntry>(capacity: 1 << 16);
+
+		// 前の深さの最善手。次の深さで最初に探索する（Issue #266）
+		Position? previousBest = null;
 
 		for (int depth = 1; depth <= maxDepth; depth++)
 		{
 			if (Stopwatch.GetTimestamp() >= deadline)
 				break;
 
-			var currentBest = sortedMoves[0];
+			var orderedMoves = new List<Position>(sortedMoves);
+			MoveToFront(orderedMoves, previousBest);
+			var currentBest = orderedMoves[0];
 			var bestScore = int.MinValue;
 			var alpha = int.MinValue;
 			bool timedOut = false;
 
-			foreach (var move in sortedMoves)
+			foreach (var move in orderedMoves)
 			{
 				if (Stopwatch.GetTimestamp() >= deadline)
 				{
@@ -212,7 +222,10 @@ public class AlphaBetaAI : IAIStrategy
 
 			// 時間切れで深さが途中終了した場合は前の深さの結果を維持する
 			if (!timedOut)
+			{
 				bestMove = currentBest;
+				previousBest = currentBest;
+			}
 		}
 
 		return bestMove;
@@ -238,7 +251,7 @@ public class AlphaBetaAI : IAIStrategy
 		if (validMoves.Count == 1)
 			return validMoves[0];
 
-		_transpositionTable = new Dictionary<ulong, TTEntry>(capacity: 1 << 16);
+		_transpositionTable = new Dictionary<(ulong, bool), TTEntry>(capacity: 1 << 16);
 		// ルート盤面のハッシュは 1 回だけフル計算し、以降は各候補手について
 		// ComputeChildHash で差分更新する（Issue #121）。
 		var rootHash = ComputeBoardHash(board);
@@ -299,38 +312,50 @@ public class AlphaBetaAI : IAIStrategy
 		=> AlphaBeta(board, depth - 1, alpha, beta, !isMaximizing,
 			   currentPlayer.Opponent(), aiPlayer, deadline, hash);
 
-	private int EvaluateMaximizing(Board board, int depth, int alpha, int beta,
+	private (int Value, Position BestMove) EvaluateMaximizing(Board board, int depth, int alpha, int beta,
 		PlayerColor currentPlayer, PlayerColor aiPlayer, List<Position> sortedMoves, long? deadline, ulong hash)
 	{
 		var value = int.MinValue;
+		var bestMove = sortedMoves[0];
 		foreach (var move in sortedMoves)
 		{
 			var newBoard = board.Clone();
 			OthelloRules.TryMakeMove(newBoard, move, currentPlayer, out var flipped);
 			var newHash = ComputeChildHash(hash, move, currentPlayer, flipped);
-			value = Math.Max(value, AlphaBeta(newBoard, depth - 1, alpha, beta, false,
-				currentPlayer.Opponent(), aiPlayer, deadline, newHash));
+			var score = AlphaBeta(newBoard, depth - 1, alpha, beta, false,
+				currentPlayer.Opponent(), aiPlayer, deadline, newHash);
+			if (score > value)
+			{
+				value = score;
+				bestMove = move;
+			}
 			alpha = Math.Max(alpha, value);
 			if (beta <= alpha) break;
 		}
-		return value;
+		return (value, bestMove);
 	}
 
-	private int EvaluateMinimizing(Board board, int depth, int alpha, int beta,
+	private (int Value, Position BestMove) EvaluateMinimizing(Board board, int depth, int alpha, int beta,
 		PlayerColor currentPlayer, PlayerColor aiPlayer, List<Position> sortedMoves, long? deadline, ulong hash)
 	{
 		var value = int.MaxValue;
+		var bestMove = sortedMoves[0];
 		foreach (var move in sortedMoves)
 		{
 			var newBoard = board.Clone();
 			OthelloRules.TryMakeMove(newBoard, move, currentPlayer, out var flipped);
 			var newHash = ComputeChildHash(hash, move, currentPlayer, flipped);
-			value = Math.Min(value, AlphaBeta(newBoard, depth - 1, alpha, beta, true,
-				currentPlayer.Opponent(), aiPlayer, deadline, newHash));
+			var score = AlphaBeta(newBoard, depth - 1, alpha, beta, true,
+				currentPlayer.Opponent(), aiPlayer, deadline, newHash);
+			if (score < value)
+			{
+				value = score;
+				bestMove = move;
+			}
 			beta = Math.Min(beta, value);
 			if (beta <= alpha) break;
 		}
-		return value;
+		return (value, bestMove);
 	}
 
 	/// <summary>
@@ -351,10 +376,13 @@ public class AlphaBetaAI : IAIStrategy
 			throw new TimeoutException("AlphaBeta 探索が時間制限を超過しました");
 
 		var hash = boardHash ?? ComputeBoardHash(board);
-		// isMaximizing を含めてコンテキストを検証する。
-		// さらに NodeType を考慮して境界値を正確値として誤用しない。
-		if (_transpositionTable!.TryGetValue(hash, out var tt)
-			&& tt.Depth >= depth && tt.IsMaximizing == isMaximizing)
+		var key = (hash, isMaximizing);
+		Position? ttMove = null;
+		var found = _transpositionTable!.TryGetValue(key, out var tt);
+		if (found)
+			ttMove = tt.BestMove;
+		// NodeType を考慮して境界値を正確値として誤用しない。
+		if (found && tt.Depth >= depth)
 		{
 			switch (tt.Type)
 			{
@@ -374,7 +402,7 @@ public class AlphaBetaAI : IAIStrategy
 		if (terminal.HasValue)
 		{
 			if (terminal.Value.Cacheable)
-				StoreEntry(hash, new TTEntry(terminal.Value.Value, depth, isMaximizing, NodeType.Exact));
+				StoreEntry(key, new TTEntry(terminal.Value.Value, depth, NodeType.Exact, ttMove));
 			return terminal.Value.Value;
 		}
 
@@ -390,13 +418,17 @@ public class AlphaBetaAI : IAIStrategy
 			var passNodeType = noMoveScore <= alpha ? NodeType.UpperBound
 							  : noMoveScore >= beta ? NodeType.LowerBound
 							  : NodeType.Exact;
-			StoreEntry(hash, new TTEntry(noMoveScore, depth, isMaximizing, passNodeType));
+			StoreEntry(key, new TTEntry(noMoveScore, depth, passNodeType));
 			return noMoveScore;
 		}
 
 		var originalAlpha = alpha;
 		var sortedMoves = SortMovesByHeuristic(validMoves);
-		var result = isMaximizing
+		// 最善手の利用は反復深化（deadline あり）だけ。固定深さ探索の挙動は変えない。
+		var useBestMove = deadline.HasValue;
+		if (useBestMove)
+			MoveToFront(sortedMoves, ttMove);
+		var (result, nodeBestMove) = isMaximizing
 			? EvaluateMaximizing(board, depth, alpha, beta, currentPlayer, aiPlayer, sortedMoves, deadline, hash)
 			: EvaluateMinimizing(board, depth, alpha, beta, currentPlayer, aiPlayer, sortedMoves, deadline, hash);
 
@@ -404,7 +436,10 @@ public class AlphaBetaAI : IAIStrategy
 		var nodeType = result <= originalAlpha ? NodeType.UpperBound  // fail-low（上界値）
 					 : result >= beta ? NodeType.LowerBound  // fail-high（下界値）
 					 : NodeType.Exact;
-		StoreEntry(hash, new TTEntry(result, depth, isMaximizing, nodeType));
+		// どの手も窓を改善しなかった場合は、以前の深さの最善手を残す。
+		var failed = isMaximizing ? result <= originalAlpha : result >= beta;
+		Position? bestMove = !useBestMove ? null : failed ? ttMove : nodeBestMove;
+		StoreEntry(key, new TTEntry(result, depth, nodeType, bestMove));
 		return result;
 	}
 
@@ -423,23 +458,44 @@ public class AlphaBetaAI : IAIStrategy
 			.OrderByDescending(m => Evaluator.GetPositionWeight(m.Row, m.Column))
 			.ToList();
 
+	/// <summary><paramref name="move"/> が候補にあれば先頭へ移す。残りの順序（位置重み順）は保つ。</summary>
+	private static void MoveToFront(List<Position> moves, Position? move)
+	{
+		if (move is { } m && moves.Remove(m))
+			moves.Insert(0, m);
+	}
+
 	/// <summary>
 	/// テスト専用: AlphaBeta() を直接呼び出す（deadline 超過検知の単体テスト用）。
 	/// _transpositionTable の初期化も内部で行う。
 	/// </summary>
 	internal int AlphaBetaForTest(Board board, int depth, int alpha, int beta, bool isMaximizing,
-		PlayerColor currentPlayer, PlayerColor aiPlayer, long? deadline = null)
+		PlayerColor currentPlayer, PlayerColor aiPlayer, long? deadline = null, bool keepTable = false)
 	{
-		_transpositionTable = new Dictionary<ulong, TTEntry>();
+		if (!keepTable || _transpositionTable == null)
+			_transpositionTable = new Dictionary<(ulong, bool), TTEntry>();
 		return AlphaBeta(board, depth, alpha, beta, isMaximizing, currentPlayer, aiPlayer, deadline);
 	}
 
 	/// <summary>
-	/// テスト専用: 指定 hash の TT エントリを検証用に公開する（Issue #155）。
+	/// テスト専用: 指定 hash・手番側の TT エントリを検証用に公開する（Issue #155）。
 	/// NodeType は private な列挙型のため文字列化して返す。エントリが無ければ null。
 	/// </summary>
-	internal (int Score, int Depth, string NodeType)? PeekTranspositionTableEntryForTest(ulong hash) =>
-		_transpositionTable != null && _transpositionTable.TryGetValue(hash, out var entry)
+	internal (int Score, int Depth, string NodeType)? PeekTranspositionTableEntryForTest(ulong hash, bool isMaximizing) =>
+		_transpositionTable != null && _transpositionTable.TryGetValue((hash, isMaximizing), out var entry)
 			? (entry.Score, entry.Depth, entry.Type.ToString())
 			: null;
+
+	/// <summary>テスト専用: 指定エントリの最善手を返す。エントリか最善手が無ければ null（Issue #266）。</summary>
+	internal Position? PeekBestMoveForTest(ulong hash, bool isMaximizing) =>
+		_transpositionTable != null && _transpositionTable.TryGetValue((hash, isMaximizing), out var entry)
+			? entry.BestMove
+			: null;
+
+	/// <summary>テスト専用: 深さ 0（評価値は使われない）で最善手だけを持つエントリを仕込む（Issue #266）。</summary>
+	internal void SeedBestMoveForTest(ulong hash, bool isMaximizing, Position bestMove)
+	{
+		_transpositionTable ??= new Dictionary<(ulong, bool), TTEntry>();
+		_transpositionTable[(hash, isMaximizing)] = new TTEntry(0, 0, NodeType.Exact, bestMove);
+	}
 }

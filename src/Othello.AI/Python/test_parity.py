@@ -108,6 +108,23 @@ class RustPythonParityTests(unittest.TestCase):
                 py_timed, rust_timed,
                 msg=f"timed 不一致: player={player} board={board}")
 
+    def test_same_timed_move_at_deeper_depths(self):
+        """
+        反復深化の最善手オーダリングが効く深さでも、Rust と純 Python が同じ手を返すことを確認する
+        （Issue #266）。
+        パス条件: 全 (局面 × 深さ 6, 7) で py_timed と rust_timed が一致すること。
+        """
+        py = alpha_beta_py.AlphaBetaAI()
+
+        for board, player in self._positions()[::2]:
+            for max_depth in (6, 7):
+                py_timed   = py.get_best_move_timed(board, player, max_depth, 120_000)
+                rust_timed = othello_ai_rust.get_best_move_timed(board, player, max_depth, 120_000)
+                rust_timed = tuple(rust_timed) if rust_timed is not None else None
+                self.assertEqual(
+                    py_timed, rust_timed,
+                    msg=f"timed 不一致: depth={max_depth} player={player} board={board}")
+
 
 @unittest.skipUnless(HAS_RUST, "Rust 拡張 othello_ai_rust が未ビルドのためスキップ")
 class RustPythonInvalidInputParityTests(unittest.TestCase):

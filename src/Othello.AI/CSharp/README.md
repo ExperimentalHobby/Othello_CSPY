@@ -39,8 +39,8 @@ Python/Rust バックエンドと**同じアルゴリズム・評価関数**を�
 
 同一局面を再探索するコストを削減するキャッシュ機構です。
 
-- キー: `ulong` 型の Zobrist ハッシュ（盤面状態から計算）
-- 値: `TTEntry { Score, Depth, IsMaximizing, NodeType }`
+- キー: `(Zobrist ハッシュ, IsMaximizing)`（Python / Rust と同じ）
+- 値: `TTEntry { Score, Depth, NodeType, BestMove }`（`BestMove` は反復深化でのみ保存）
 
 `NodeType` によって境界値の再利用方法を制御します。
 
@@ -57,6 +57,8 @@ moves.OrderByDescending(m => Evaluator.GetPositionWeight(m.Row, m.Column))
 ```
 
 コーナー・辺など位置重みの高い手を優先探索することで枝刈り効率を向上させます。
+
+反復深化では、TT に保存した前の深さの最善手（窓内の最善手か枝刈りを起こした手）を先頭にします。固定深さ探索は位置重み順のままです。
 
 ---
 
