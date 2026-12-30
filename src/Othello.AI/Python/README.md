@@ -413,7 +413,7 @@ deactivate PY
 | `player` | `int` | AI が担当するプレイヤーの色（`1`=黒、`2`=白） |
 | `depth` | `int` | アルファベータ探索の最大深さ（1 以上必須）。難易度に対応（Beginner:1, Easy:2, Normal:5, Hard:10, Expert:12） |
 | `time_ms` | `int \| null` | 反復深化探索の時間制限（ミリ秒）。Hard=`8000`、Expert=`15000`、Beginner/Easy/Normal=`null`（固定深さ探索） |
-| `random_margin` | `int \| null` | 最善手との評価値の差がこの値以内の手からランダムに選ぶ。`null` または 0 以上の整数を指定する（負の値はエラー）。`time_ms` が `null`（固定深さ探索）の場合のみ使い、指定した場合は反復深化の最善手を返す。Beginner/Easy/Normal=`10`、Hard/Expert=`null`（探索の最善手）。Normal 以上で定石に一致した場合は定石が優先され、この値は使わない |
+| `random_margin` | `int \| null` | 最善手との評価値の差がこの値以内の手からランダムに選ぶ。`null` または 0〜`2147483647` の整数を指定する（負の値はエラー。上限は Rust 版の `i32` に合わせたもので、超えると Rust 版がエラーになる）。`time_ms` が `null`（固定深さ探索）の場合のみ使い、指定した場合は反復深化の最善手を返す。Beginner/Easy/Normal=`10`、Hard/Expert=`null`（探索の最善手）。Normal 以上で定石に一致した場合は定石が優先され、この値は使わない |
 
 ### レスポンス（Python stdout → C#）
 
