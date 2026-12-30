@@ -128,7 +128,7 @@ EndGame() / 新規ゲーム開始
   └─ stdin を閉じて Python プロセスを終了
 ```
 
-> Python プロセス内では、`ai.py` が受け取ったリクエストを Rust 拡張（`othello_ai_rust.get_best_move`）へ委譲します（未ビルド時は純 Python 実装）。**C# から見た通信仕様は AI の実装言語に依らず不変**で、C# 側（`PythonSubprocessAI`）に変更はありません。
+> Python プロセス内では、`ai.py` が受け取ったリクエストを Rust 拡張（`othello_ai_rust.get_best_move`）へ委譲します（未ビルド時は純 Python 実装）。**C# から見た通信仕様は AI の実装言語に依らず不変**で、C# 側（`PythonSubprocessAI`）に変更はありません。以下のシーケンス図などは最善手を返す場合の流れです。定石やランダム選択を含む着手の選び方は「7. 難易度設定」を参照してください。
 
 ![AI サブプロセス通信シーケンス](https://www.plantuml.com/plantuml/svg/dLHVRz9G57_lfxYfBv00EeqlF9WLeWOVvaAVp5Z8XTv8az8sxMMJc2NGcon3C3EweJ76o8jkBijqIeQAySDSof-dVGLFMncKlIpsgJazlp_dd1yisnHRj5BM1AfIZI0fWxZJvQpDsMlEZhdpYpi_9hMtWpyTxfnnrkVELyw-GL4GJ42gHTN4EaLY-bfEZwnMQSdGvKh1j8mYiMqf4nKHjb5Q3ZS7VG30QiAi1ZshZy8zM3DBE5yW54CBj7BsWZF6dHFk77WEM6DIxmsVlG_GKYgCpbPiYeRDZjll0jQW9Q9fHXwhUGi-193iWgdHzpqqCtQXdfyPl2S8QHd5xy0hIYBPszmAsRoFooGIpUcyrZAhA5v1_b2yzfmxByVTCxUvB-0YLJSm9TwGWcOO9Ypvr5ic-p2fdOuxhK7lM43mpD7RL55rj0GVqGFvuKfEVoeM36mfOd9jBP58hA_7H5F3LMA9oQMOg12JbiJaxIsV9gJd5O0HUAKKy3uc5EQoQRviR928Jnb30LCC-JJHC0UiDYXe5CsjbTTRxixXQE_0tJqPiz_d_Hs8YTlhdVSRVhltW238PcMGNJX1ugesGbRWPDCQaCQd8qKiOpE6YeOsWoXa4KGqc_pp_-upPwyuEu8CWMtEzhbpw5_Zw29abwU0yuEKvEKY1R6GClytWfUYQT6ZlE8GKnZHbU0QdgbfL1QWSx3fxRpxGtTQ3e9bL6WuMK0W9c_6HE0GaxUsX4lgWYyy5y-xkX847rr7m_QNySVTMQJRJVTJCwS72OPVmQJTuFKtt6aAypxc_s56NMVmSnkEGPwe5DtmjX-MNmRzIbdx2m)
 
@@ -413,7 +413,7 @@ deactivate PY
 | `player` | `int` | AI が担当するプレイヤーの色（`1`=黒、`2`=白） |
 | `depth` | `int` | アルファベータ探索の最大深さ（1 以上必須）。難易度に対応（Beginner:1, Easy:2, Normal:5, Hard:10, Expert:12） |
 | `time_ms` | `int \| null` | 反復深化探索の時間制限（ミリ秒）。Hard=`8000`、Expert=`15000`、Beginner/Easy/Normal=`null`（固定深さ探索） |
-| `random_margin` | `int \| null` | 最善手との評価値の差がこの値以内の手からランダムに選ぶ。`time_ms` が `null`（固定深さ探索）の場合のみ使い、指定した場合は反復深化の最善手を返す。Beginner/Easy/Normal=`10`、Hard/Expert=`null`（探索の最善手）。Normal 以上で定石に一致した場合は定石が優先され、この値は使わない |
+| `random_margin` | `int \| null` | 最善手との評価値の差がこの値以内の手からランダムに選ぶ。`null` または 0 以上の整数を指定する（負の値はエラー）。`time_ms` が `null`（固定深さ探索）の場合のみ使い、指定した場合は反復深化の最善手を返す。Beginner/Easy/Normal=`10`、Hard/Expert=`null`（探索の最善手）。Normal 以上で定石に一致した場合は定石が優先され、この値は使わない |
 
 ### レスポンス（Python stdout → C#）
 
@@ -605,7 +605,7 @@ AI の有効手数 − 相手の有効手数
 | ハード | 反復深化 | 最大 10 | `8000` | 最大 8 秒 | 深さ 1 から順に探索し時間制限内に最善手を確定。コーナー周辺の戦略を正確に評価できる |
 | エキスパート | 反復深化 | 最大 12 | `15000` | 最大 15 秒 | ハードよりさらに深く読む。上級者向け |
 
-- **固定深さ**（Beginner / Easy / Normal）: `get_best_move(board, player, depth)` を使用
+- **固定深さ**（Beginner / Easy / Normal）: `random_margin=10` のため `get_candidate_moves(board, player, depth, random_margin)` で候補を求め、その中からランダムに選ぶ（Normal は定石に一致すれば定石を優先）。`random_margin` が `null` の場合は `get_best_move(board, player, depth)` を使用
 - **反復深化**（Hard / Expert）: `get_best_move_timed(board, player, depth, time_ms)` を使用。時間切れ前の最深深さの結果を採用する
 
 ※ 計算時間は局面の複雑さにより大きく変動します。序盤・終盤は手数が少ないため速く、中盤は手数が多いため遅くなります。
