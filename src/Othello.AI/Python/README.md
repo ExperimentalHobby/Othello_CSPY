@@ -403,7 +403,8 @@ deactivate PY
   "board":   [[int, ...], ...],
   "player":  int,
   "depth":   int,
-  "time_ms": int | null
+  "time_ms": int | null,
+  "random_margin": int | null
 }
 ```
 

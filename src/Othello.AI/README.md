@@ -49,7 +49,7 @@ C# ←─ stdout: {"backend": "rust"} ──────────────
   ↑ EngineName を確定（"AI: Rust" / "AI: Python"）
 
 [1 手ごとに繰り返し]
-C# ─ stdin: {"board":..., "player":1, "depth":5, "time_ms":null} ──→ Python
+C# ─ stdin: {"board":..., "player":1, "depth":5, "time_ms":null, "random_margin":10} ──→ Python
 C# ←─ stdout: {"row":2, "col":3} ───────────────────────────────── Python
 
 [終局・新規ゲーム]

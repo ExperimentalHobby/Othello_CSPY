@@ -429,7 +429,7 @@ C# (PythonSubprocessAI)                Python (ai.py)
         |  ← EngineName を確定（AI: Rust / AI: Python）
         |                                     |
         |  (以降、1 手ごとに繰り返す)          |
-        |--- stdin: {"board":..., "player":1, "depth":5, "time_ms":null} -->|
+        |--- stdin: {"board":..., "player":1, "depth":5, "time_ms":null, "random_margin":10} -->|
         |                                     | Rust 拡張で alpha-beta 探索
         |                                     | （未ビルド時は純 Python）
         |<-- stdout: {"row":2, "col":3} ------|
