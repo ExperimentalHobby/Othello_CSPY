@@ -47,6 +47,9 @@
     <Content Include="..\Othello.AI\Python\test_data\tt_golden_master.json" Link="test_data\tt_golden_master.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="..\Othello.AI\Python\test_data\candidates_golden.json" Link="test_data\candidates_golden.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

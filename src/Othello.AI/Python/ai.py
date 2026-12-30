@@ -5,11 +5,14 @@ C# の PythonSubprocessAI から stdin 経由で JSON リクエストを受け�
 アルファベータ探索で最善手を計算して stdout に JSON で返す。
 
 IPC プロトコル（改行区切り JSON）:
-    リクエスト: {"board": [[int,...]], "player": int, "depth": int, "time_ms": int|null}
+    リクエスト: {"board": [[int,...]], "player": int, "depth": int, "time_ms": int|null,
+                 "random_margin": int|null}
         board   : 8×8 の int 配列（0=Empty, 1=Black, 2=White）
         player  : AI が担当するプレイヤーの色（1=Black, 2=White）
         depth   : アルファベータ探索の最大深さ（DifficultyLevel に応じて C# 側が設定）
         time_ms : 反復深化の制限時間（ms）。Hard=8000、Easy/Normal=null（固定深さ探索）
+        random_margin : 最善手との評価値の差がこの値以内の手からランダムに選ぶ。
+                        Beginner/Easy/Medium=10、Hard/Expert=null（常に最善手）
 
     レスポンス（成功）: {"row": int, "col": int}
     レスポンス（エラー）: {"error": string}
@@ -19,6 +22,7 @@ IPC プロトコル（改行区切り JSON）:
 """
 
 import json
+import random
 import sys
 
 import alpha_beta
@@ -31,7 +35,7 @@ from alpha_beta import AlphaBetaAI
 _MIN_OPENING_BOOK_DEPTH = 5
 
 
-def decide_move(ai, board, player, depth, time_ms):
+def decide_move(ai, board, player, depth, time_ms, random_margin=None, rng=random):
     """
     難易度が Medium 相当（depth >= 5）以上の場合のみ定石（Opening Book）を優先的に参照し、
     それ以外（定石を参照しない、またはヒットしない）場合は通常の探索にフォールバックする。
@@ -40,11 +44,14 @@ def decide_move(ai, board, player, depth, time_ms):
     「弱い AI」の体験と序盤の強さに乖離が生じるため、低難易度では定石を参照しない（Issue #161）。
 
     Args:
-        ai: get_best_move / get_best_move_timed を持つ AI インスタンス
+        ai: get_best_move / get_best_move_timed / get_candidate_moves を持つ AI インスタンス
         board (list[list[int]]): 現在の盤面
         player (int): 手番のプレイヤーの色
         depth (int): アルファベータ探索の最大深さ
         time_ms (int | None): 反復深化の制限時間（ms）。None の場合は固定深さ探索
+        random_margin (int | None): 固定深さ探索で、最善手との評価値の差がこの値以内の手から
+            ランダムに選ぶ。None の場合は常に最善手
+        rng: 候補を選ぶ乱数生成器
 
     Returns:
         tuple[int, int] | None: 着手 (row, col)、有効手なしの場合は None
@@ -56,6 +63,9 @@ def decide_move(ai, board, player, depth, time_ms):
 
     if time_ms is not None:
         return ai.get_best_move_timed(board, player, depth, time_ms)
+    if random_margin is not None:
+        candidates = ai.get_candidate_moves(board, player, depth, random_margin)
+        return rng.choice(candidates) if candidates else None  # nosec B311
     return ai.get_best_move(board, player, depth)
 
 
@@ -99,8 +109,12 @@ def main():
             if not isinstance(depth, int) or depth < 1:
                 raise ValueError(f"depth must be an integer >= 1, got {depth!r}")
 
+            random_margin = req.get('random_margin')  # 低〜中難易度のみ設定される（None=常に最善手）
+            if random_margin is not None and (not isinstance(random_margin, int) or random_margin < 0):
+                raise ValueError(f"random_margin must be an integer >= 0, got {random_margin!r}")
+
             # 定石（Opening Book）を優先参照し、ヒットしなければ通常の探索にフォールバックする
-            move = decide_move(ai, board, player, depth, time_ms)
+            move = decide_move(ai, board, player, depth, time_ms, random_margin)
 
             if move is None:
                 # 有効手なし → C# 側でパス処理が必要なことを通知する

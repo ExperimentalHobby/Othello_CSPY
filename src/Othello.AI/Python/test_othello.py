@@ -8,6 +8,7 @@ test_othello.py - Python AI（board / evaluator / alpha_beta）の単体テス�
 """
 
 import time
+import random
 import unittest
 from unittest import mock
 
@@ -825,6 +826,11 @@ class _RecordingAI:
     def __init__(self):
         self.get_best_move_called = False
         self.get_best_move_timed_called = False
+        self.candidate_margin = None
+
+    def get_candidate_moves(self, board, player, depth, margin):
+        self.candidate_margin = margin
+        return [(0, 3), (0, 4)]
 
     def get_best_move(self, board, player, depth):
         self.get_best_move_called = True
@@ -878,6 +884,31 @@ class DecideMoveTests(unittest.TestCase):
         self.assertEqual(move, (0, 2))
         self.assertTrue(fake_ai.get_best_move_called)
         self.assertFalse(fake_ai.get_best_move_timed_called)
+
+    def test_random_margin_chooses_among_candidates(self):
+        """random_margin 指定時は、候補一覧から乱数で選んだ手を返すことを確認する（Issue #268）。
+        パス条件: 複数回の呼び出しで両方の候補が返り、margin がそのまま渡ること。"""
+        board = make_initial_board()
+        fake_ai = _RecordingAI()
+        rng = random.Random(0)  # nosec B311
+
+        moves = {ai_module.decide_move(fake_ai, board, BLACK, depth=2, time_ms=None, random_margin=10, rng=rng)
+                 for _ in range(20)}
+
+        self.assertEqual(moves, {(0, 3), (0, 4)})
+        self.assertEqual(fake_ai.candidate_margin, 10)
+        self.assertFalse(fake_ai.get_best_move_called)
+
+    def test_random_margin_is_ignored_for_timed_search(self):
+        """time_ms 指定（Hard / Expert）では random_margin があっても反復深化の手を使うことを確認する。
+        パス条件: get_best_move_timed が呼ばれ、候補一覧は参照されないこと。"""
+        board = make_move(make_initial_board(), 1, 0, BLACK)
+        fake_ai = _RecordingAI()
+
+        move = ai_module.decide_move(fake_ai, board, WHITE, depth=10, time_ms=3000, random_margin=10)
+
+        self.assertEqual(move, (0, 2))
+        self.assertIsNone(fake_ai.candidate_margin)
 
     def test_low_depth_ignores_book_even_on_book_hit_position(self):
         """低難易度（depth < Medium 相当）では定石にヒットする局面でも定石を参照せず、

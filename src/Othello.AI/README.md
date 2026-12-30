@@ -32,7 +32,7 @@ GameViewModel
 | ファイル | 役割 |
 |---------|------|
 | `IAIStrategy.cs` | AI バックエンドの共通インターフェース（`GetBestMove` / `EngineName`） |
-| `DifficultyLevel.cs` | 難易度列挙型と拡張メソッド（`GetSearchDepth` / `GetTimeLimitMs`） |
+| `DifficultyLevel.cs` | 難易度列挙型と拡張メソッド（`GetSearchDepth` / `GetTimeLimitMs` / `GetRandomMargin`） |
 | `PythonSubprocessAI.cs` | Python サブプロセスを起動・管理し IPC 通信を担う実装 |
 | `AiScriptPaths.cs` | `ai.py` のパスを一元管理 |
 
@@ -57,6 +57,7 @@ C# ─ stdin を閉じる ──────────────────
 ```
 
 - `time_ms` は Hard 難易度時のみ `8000`（ms）が付加され、Python/Rust 側で反復深化探索を使用します。それ以外は `null`（固定深さ探索）です。
+- `random_margin` は Beginner/Easy/Medium で `10` が付加され、評価値が近い手の中からランダムに選びます。Hard/Expert は `null`（常に最善手）です。
 - C# フォールバック AI（`AlphaBetaAI`）も Hard では同じ 8 秒制限の反復深化を使用します。
 
 ---

@@ -723,6 +723,48 @@ fn best_move(board: &Board, player: i8, depth: i32) -> Option<(usize, usize)> {
     Some(best)
 }
 
+/// 評価値が「最善 − margin」以上の手を位置重み順にすべて返す（alpha_beta_py の
+/// get_candidate_moves と同一。Issue #268）。有効手がない場合は空。
+fn candidate_moves(board: &Board, player: i8, depth: i32, margin: i32) -> Vec<(usize, usize)> {
+    let mut moves = get_valid_moves(board, player);
+    if moves.len() <= 1 {
+        return moves;
+    }
+    moves.sort_by(|a, b| WEIGHTS[b.0][b.1].cmp(&WEIGHTS[a.0][a.1]));
+
+    let mut scored: Vec<((usize, usize), i32)> = Vec::with_capacity(moves.len());
+    let mut best_score = NEG_INF;
+    let mut alpha = NEG_INF;
+    let mut tt: TT = HashMap::new();
+    let root_hash = zobrist_hash(board);
+
+    for (r, c) in moves {
+        let (next, flipped) = make_move_with_flips(board, r, c, player);
+        let next_hash = zobrist_diff(root_hash, r, c, player, &flipped);
+        let score = alpha_beta(
+            &next,
+            depth - 1,
+            alpha,
+            INF,
+            false,
+            player,
+            &mut tt,
+            Some(next_hash),
+        );
+        scored.push(((r, c), score));
+        best_score = best_score.max(score);
+        // 候補になりうる手の評価値が正確な値になるよう、margin の分だけ窓を広げる
+        alpha = best_score.saturating_sub(margin).saturating_sub(1);
+    }
+
+    let threshold = best_score.saturating_sub(margin);
+    scored
+        .into_iter()
+        .filter(|&(_, score)| score >= threshold)
+        .map(|(m, _)| m)
+        .collect()
+}
+
 /// タイムアウト検出用の Result 型エイリアス（Err(()) = 時間切れ）。
 type TimedResult = Result<i32, ()>;
 
@@ -1037,6 +1079,32 @@ fn get_best_move(board: Vec<Vec<i8>>, player: i8, depth: i32) -> PyResult<Option
     Ok(best_move(&to_internal_board(&board), player, depth))
 }
 
+/// Python へ公開する候補手一覧の計算関数。
+///
+/// 引数:
+///   board  : 8×8 の int 配列（0=Empty, 1=Black, 2=White）
+///   player : AI が担当するプレイヤーの色（1=Black, 2=White）
+///   depth  : アルファベータ探索の最大深さ
+///   margin : 最善手との評価値の差をどこまで許すか
+///
+/// 戻り値: 候補手 (row, col) のリスト。有効手がない場合は空。
+#[cfg(feature = "python")]
+#[pyfunction]
+fn get_candidate_moves(
+    board: Vec<Vec<i8>>,
+    player: i8,
+    depth: i32,
+    margin: i32,
+) -> PyResult<Vec<(usize, usize)>> {
+    validate_request(&board, player)?;
+    Ok(candidate_moves(
+        &to_internal_board(&board),
+        player,
+        depth,
+        margin,
+    ))
+}
+
 /// Python へ公開する反復深化最善手計算関数。
 ///
 /// 引数:
@@ -1069,6 +1137,7 @@ fn get_best_move_timed(
 fn othello_ai_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_best_move, m)?)?;
     m.add_function(wrap_pyfunction!(get_best_move_timed, m)?)?;
+    m.add_function(wrap_pyfunction!(get_candidate_moves, m)?)?;
     Ok(())
 }
 
