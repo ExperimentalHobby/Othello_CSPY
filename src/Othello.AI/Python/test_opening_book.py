@@ -4,6 +4,7 @@ test_opening_book.py - opening_book.py の単体テスト
 定石辞書の参照 (lookup) と、定石データの合法性検証 (build_book) を検証する。
 """
 
+import random
 import unittest
 
 import opening_book
@@ -23,11 +24,11 @@ def _initial_board():
 class OpeningBookLookupTests(unittest.TestCase):
     """OPENING_LINES から構築された定石辞書 (lookup) の振る舞いを検証する。"""
 
-    def test_initial_position_returns_f5_for_black(self):
-        """初期盤面・黒番では定石の初手 f5 = (4, 5) が返ることを確認する。
-        パス条件: lookup が (4, 5) を返すこと。"""
+    def test_initial_position_returns_one_of_the_symmetric_first_moves(self):
+        """初期盤面・黒番では、定石の初手 f5 と対称な 4 手のいずれかが返ることを確認する。
+        パス条件: lookup の戻り値が {f5, d3, c4, e6} に含まれること。"""
         board = _initial_board()
-        self.assertEqual(opening_book.lookup(board, BLACK), (4, 5))
+        self.assertIn(opening_book.lookup(board, BLACK), {(4, 5), (2, 3), (3, 2), (5, 4)})
 
     def test_non_book_position_returns_none(self):
         """定石にない局面では lookup が None を返すことを確認する。
@@ -38,13 +39,12 @@ class OpeningBookLookupTests(unittest.TestCase):
         board = make_move(board, 1, 0, BLACK)  # a2: 初期盤面では反転できず定石にも存在しない
         self.assertIsNone(opening_book.lookup(board, WHITE))
 
-    def test_symmetric_first_move_d3_hits_transformed_response(self):
-        """初期盤面から対称な初手 d3=(2,3)（f5 の反対角線鏡映）を打った局面で、
-        対角定石を反対角線鏡映した応手 c5=(4,2) が返ることを確認する（Issue #62）。
-        パス条件: lookup が (4, 2) を返すこと。"""
-        board = _initial_board()
-        board = make_move(board, 2, 3, BLACK)  # d3
-        self.assertEqual(opening_book.lookup(board, WHITE), (4, 2))  # c5
+    def test_symmetric_first_move_d3_has_transformed_response(self):
+        """対称な初手 d3=(2,3)（f5 の反対角線鏡映）の局面に、d6 を同じく鏡映した c5=(4,2) が
+        候補として登録されていることを確認する（Issue #62）。
+        パス条件: 候補に (4, 2) が含まれること。"""
+        board = make_move(_initial_board(), 2, 3, BLACK)  # d3
+        self.assertIn((4, 2), opening_book._BOOK[(opening_book._board_key(board), WHITE)])
 
     def test_diagonal_line_fourth_move_returns_f4_for_white(self):
         """対角定石 f5 d6 c5 まで進めた局面で、白番の4手目 f4=(3,5) が返ることを確認する。
@@ -119,18 +119,61 @@ class BuildBookValidationTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             opening_book.build_book(bad_lines)
 
-    def test_conflicting_line_does_not_overwrite_existing_entry(self):
-        """同一局面に対して異なる手を指定する定石が後から来ても、
-        先に登録された定石の手が優先されることを確認する。
-        パス条件: 2本目の定石の2手目が登録されず、1本目の f5 応手が保持されること。"""
+    def test_same_move_from_multiple_lines_is_not_duplicated(self):
+        """同じ局面で同じ手を指定する定石が複数あっても、候補が重複しないことを確認する
+        （重複すると選ばれる確率が偏る）。
+        パス条件: f5 の局面の候補が d6 の 1 件だけであること。"""
         lines = [
             {"name": "1本目", "moves": ["f5", "d6"]},
-            {"name": "2本目", "moves": ["f5", "f4"]},
+            {"name": "2本目", "moves": ["f5", "d6"]},
         ]
         book = opening_book.build_book(lines)
+        board = make_move(_initial_board(), 4, 5, BLACK)  # f5
+        self.assertEqual(book[(opening_book._board_key(board), WHITE)], [(5, 3)])
+
+
+class MultipleCandidateTests(unittest.TestCase):
+    """同じ局面の候補を保持してランダムに選ぶことのテスト（Issue #268）。"""
+
+    def test_all_candidates_for_same_position_are_kept(self):
+        """パス条件: 同じ局面に異なる手を持つ 2 本の定石を登録すると、両方の手が候補に残ること。"""
+        lines = [
+            {"name": "1本目", "moves": ["f5", "d6", "c5"]},
+            {"name": "2本目", "moves": ["f5", "d6", "c3"]},
+        ]
+        book = opening_book.build_book(lines)
+        board = make_move(make_move(_initial_board(), 4, 5, BLACK), 5, 3, WHITE)
+        self.assertEqual(book[(opening_book._board_key(board), BLACK)], [(4, 2), (2, 2)])
+
+    def test_same_seed_selects_same_move(self):
+        """パス条件: 同じシードの乱数を渡すと、lookup が同じ手の並びを返すこと。"""
         board = _initial_board()
-        board = make_move(board, 4, 5, BLACK)  # f5
-        self.assertEqual(book[(opening_book._board_key(board), WHITE)], (5, 3))  # d6
+
+        def picks():
+            rng = random.Random(1)
+            return [opening_book.lookup(board, BLACK, rng) for _ in range(10)]
+
+        self.assertEqual(picks(), picks())
+
+    def test_every_candidate_can_be_selected(self):
+        """パス条件: シードを変えて初期局面を引くと、4 つの対称な初手がすべて選ばれること。"""
+        board = _initial_board()
+        picks = {opening_book.lookup(board, BLACK, random.Random(seed)) for seed in range(100)}
+        self.assertEqual(picks, {(4, 5), (2, 3), (3, 2), (5, 4)})
+
+    def test_major_openings_are_registered_for_all_symmetries(self):
+        """四大定石（兎・虎・牛・鼠）の各手が、4 つの対称形すべてで候補にあることを確認する。
+        パス条件: 各手順の各局面で、対称変換した手が候補に含まれること。"""
+        majors = ["f5d6c5f4e3", "f5d6c3d3c4", "f5f6e6f4e3", "f5f4e3f6d3"]
+        for moves in majors:
+            for transform in opening_book._SYMMETRY_TRANSFORMS:
+                board, player = _initial_board(), BLACK
+                for i in range(0, len(moves), 2):
+                    r, c = transform(*opening_book._notation_to_rc(moves[i:i + 2]))
+                    candidates = opening_book._BOOK.get((opening_book._board_key(board), player), [])
+                    self.assertIn((r, c), candidates, f"{moves} {transform.__name__} {moves[i:i + 2]}")
+                    board = make_move(board, r, c, player)
+                    player = WHITE if player == BLACK else BLACK
 
 
 if __name__ == "__main__":

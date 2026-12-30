@@ -840,13 +840,13 @@ class DecideMoveTests(unittest.TestCase):
 
     def test_book_hit_returns_book_move_without_calling_search(self):
         """定石にヒットする局面（初期盤面・黒番）では、探索関数を呼ばずに定石手を返すことを確認する。
-        パス条件: 戻り値が (4, 5)=f5 で、get_best_move / get_best_move_timed が呼ばれないこと。"""
+        パス条件: 戻り値が対称な 4 初手（f5 ほか）のいずれかで、get_best_move / get_best_move_timed が呼ばれないこと。"""
         board = make_initial_board()
         fake_ai = _RecordingAI()
 
         move = ai_module.decide_move(fake_ai, board, BLACK, depth=5, time_ms=None)
 
-        self.assertEqual(move, (4, 5))
+        self.assertIn(move, {(4, 5), (2, 3), (3, 2), (5, 4)})
         self.assertFalse(fake_ai.get_best_move_called)
         self.assertFalse(fake_ai.get_best_move_timed_called)
 
@@ -895,13 +895,13 @@ class DecideMoveTests(unittest.TestCase):
 
     def test_medium_depth_boundary_still_uses_book(self):
         """境界値: depth=5（Medium）ちょうどでは従来通り定石が参照されることを確認する。
-        パス条件: 定石手 (4,5) が返り、探索関数は呼ばれないこと。"""
+        パス条件: 定石の初手（対称な 4 手のいずれか）が返り、探索関数は呼ばれないこと。"""
         board = make_initial_board()
         fake_ai = _RecordingAI()
 
         move = ai_module.decide_move(fake_ai, board, BLACK, depth=5, time_ms=None)
 
-        self.assertEqual(move, (4, 5))
+        self.assertIn(move, {(4, 5), (2, 3), (3, 2), (5, 4)})
         self.assertFalse(fake_ai.get_best_move_called)
         self.assertFalse(fake_ai.get_best_move_timed_called)
 
