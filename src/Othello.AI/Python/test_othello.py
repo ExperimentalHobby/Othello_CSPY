@@ -215,11 +215,11 @@ class EvaluateTests(unittest.TestCase):
         self.assertLess(evaluate(board, WHITE), 0)
 
     def test_final_win_lose_draw(self):
-        """終局評価が勝ち +10000・負け -10000・引き分け 0 を返すことを確認する（depth 既定 0）。
-        パス条件: 全マス黒の盤面で黒が +10000、白が -10000、同数盤面で 0 であること。"""
+        """終局評価が全石差（64）の勝ち +16400・負け -16400・引き分け 0 を返すことを確認する（depth 既定 0）。
+        パス条件: 全マス黒の盤面で黒が +16400、白が -16400、同数盤面で 0 であること。"""
         win_board = [[BLACK] * BOARD_SIZE for _ in range(BOARD_SIZE)]
-        self.assertEqual(evaluate_final(win_board, BLACK), 10000)
-        self.assertEqual(evaluate_final(win_board, WHITE), -10000)
+        self.assertEqual(evaluate_final(win_board, BLACK), 16400)
+        self.assertEqual(evaluate_final(win_board, WHITE), -16400)
 
         # 黒白同数の盤面（上半分 黒・下半分 白）
         draw_board = [[BLACK] * BOARD_SIZE if r < 4 else [WHITE] * BOARD_SIZE
@@ -234,11 +234,11 @@ class EvaluateTests(unittest.TestCase):
         # 残り depth が大きい（＝浅い手数で決着）勝ちほど評価が高い
         self.assertGreater(evaluate_final(win_board, BLACK, depth=5),
                            evaluate_final(win_board, BLACK, depth=1))
-        self.assertEqual(evaluate_final(win_board, BLACK, depth=5), 10005)
+        self.assertEqual(evaluate_final(win_board, BLACK, depth=5), 16405)
         # 早い負けほど評価が低い（より避けるべき）
         self.assertLess(evaluate_final(win_board, WHITE, depth=5),
                         evaluate_final(win_board, WHITE, depth=1))
-        self.assertEqual(evaluate_final(win_board, WHITE, depth=5), -10005)
+        self.assertEqual(evaluate_final(win_board, WHITE, depth=5), -16405)
 
         # 引き分けは depth に依存しない
         draw_board = [[BLACK] * BOARD_SIZE if r < 4 else [WHITE] * BOARD_SIZE
@@ -1198,6 +1198,45 @@ class BestMoveOrderingTests(unittest.TestCase):
             board, BLACK, 1, time.monotonic() + 60, {}, (5, 4)))
 
         self.assertEqual(first, (5, 4))
+
+
+class FinalScoreDiscDiffTests(unittest.TestCase):
+    """終局評価が石差を加味することのテスト（Issue #267）。"""
+
+    @staticmethod
+    def _board(black_count):
+        """先頭から black_count 個が黒、残りが白の盤面を返す。"""
+        cells = [BLACK] * black_count + [WHITE] * (64 - black_count)
+        return [cells[r * 8:(r + 1) * 8] for r in range(8)]
+
+    def test_bigger_win_scores_higher(self):
+        """パス条件: 石差 40 の勝ちが、石差 2 の勝ちより高く評価されること。"""
+        self.assertGreater(evaluate_final(self._board(52), BLACK), evaluate_final(self._board(33), BLACK))
+
+    def test_narrower_loss_scores_higher(self):
+        """パス条件: 石差 2 の負けが、石差 40 の負けより高く評価されること。"""
+        self.assertGreater(evaluate_final(self._board(31), BLACK), evaluate_final(self._board(12), BLACK))
+
+    def test_disc_difference_outranks_remaining_depth(self):
+        """パス条件: 残り深さが大きくても、石差が 2 多い勝ちのほうが高く評価されること。"""
+        self.assertGreater(evaluate_final(self._board(34), BLACK, depth=0),
+                           evaluate_final(self._board(33), BLACK, depth=60))
+
+    def test_lost_position_chooses_narrowest_loss(self):
+        """どの手でも負ける局面で、石差が最も小さくなる手を選ぶことを確認する。
+        パス条件: (7,0) は 20 石差、(7,1) は 14 石差の負けになる局面で (7,1) を返すこと。"""
+        board = [
+            [1, 2, 2, 2, 2, 2, 0, 2],
+            [1, 2, 2, 2, 2, 2, 0, 2],
+            [1, 2, 2, 2, 2, 2, 2, 2],
+            [1, 1, 2, 2, 2, 2, 2, 0],
+            [2, 2, 2, 2, 1, 1, 2, 1],
+            [2, 2, 2, 1, 1, 1, 2, 1],
+            [1, 1, 1, 1, 2, 2, 1, 1],
+            [0, 0, 1, 1, 1, 1, 1, 1],
+        ]
+
+        self.assertEqual(alpha_beta_py.AlphaBetaAI().get_best_move(board, WHITE, 12), (7, 1))
 
 
 class TranspositionTableEquivalenceTests(unittest.TestCase):

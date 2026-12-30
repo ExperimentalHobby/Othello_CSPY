@@ -19,7 +19,7 @@ from board import BOARD_SIZE, count_valid_moves, opponent
 # 評価関数の定数同期について（Issue #129）
 #
 # 以下の WEIGHTS、および evaluate() 内のフェーズ閾値（44/20）・係数
-# （20/10/25/5/10）・evaluate_final() の終局値（10000+depth）は、
+# （20/10/25/5/10）・evaluate_final() の終局値（10000+石差×100+depth）は、
 # Rust（Othello.AI/Rust/src/lib.rs）・C#（Othello.AI/CSharp/Evaluator.cs）
 # の 3 実装に重複して存在する。
 # いずれか 1 箇所を変更する場合は、必ず 3 ファイルすべてを同時に更新すること。
@@ -187,9 +187,9 @@ def evaluate_final(board, player, depth=0):
     終局後の盤面を評価し、勝敗を大きな値で返す。
     探索木のリーフが終局（両者パスで終了）に達した場合に呼ばれる。
 
-    残り探索深さ depth を加味することで、同じ勝敗でも「より早く決まる勝ち」を高く、
-    「より早く決まる負け」を低く評価する（残り depth が大きい＝浅い手数で決着）。
-    これにより AI は最短で勝ちにいき、負けは可能な限り引き延ばす。
+    勝敗が同じなら石差を優先する（勝ちは石差を広げ、負けは石差を縮める。Issue #267）。
+    石差も同じなら残り探索深さ depth で比べ、早い勝ちを高く、早い負けを低く評価する
+    （残り depth が大きい＝浅い手数で決着）。石差は盤上の石の数の差で、空きマスは数えない。
 
     Args:
         board (list[list[int]]): 終局後の盤面
@@ -197,7 +197,7 @@ def evaluate_final(board, player, depth=0):
         depth (int): その終局に達した時点での残り探索深さ（既定 0）
 
     Returns:
-        int: 勝利 → +(10000 + depth)、敗北 → -(10000 + depth)、引き分け → 0
+        int: 勝利 → 10000 + 石差×100 + depth、敗北 → -10000 + 石差×100 - depth（石差は負）、引き分け → 0
     """
     opp = opponent(player)
 
@@ -206,7 +206,7 @@ def evaluate_final(board, player, depth=0):
     opp_count = sum(1 for r in range(BOARD_SIZE) for c in range(BOARD_SIZE) if board[r][c] == opp)
 
     if my_count > opp_count:
-        return 10000 + depth     # 石数が多い → 勝利（早い勝ちほど高評価）
+        return 10000 + (my_count - opp_count) * 100 + depth  # 勝利: 石差を優先し、同じなら早い勝ち
     elif my_count < opp_count:
-        return -(10000 + depth)  # 石数が少ない → 敗北（早い負けほど低評価）
+        return -10000 + (my_count - opp_count) * 100 - depth  # 敗北: 石差を縮め、同じなら遅い負け
     return 0                     # 同数 → 引き分け

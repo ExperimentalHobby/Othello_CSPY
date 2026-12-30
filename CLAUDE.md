@@ -180,7 +180,7 @@ Python プロセスのライフサイクル: `StartNewGame()` で起動 → `End
 ### Python AI
 - `has_any_flip(board, r, c, player)`: 挟める方向が 1 つでも見つかれば即 `True` を返す短絡評価。有効手一覧生成の高速化に使う
 - `count_valid_moves(board, player)`: 座標リストを構築せず件数のみ返す。`evaluate()` の Mobility 計算に使う
-- `evaluate_final(board, player, depth=0)`: 勝利 `+(10000+depth)`・敗北 `-(10000+depth)`。残り探索深さを加味して早い勝ちを選好・負けを先送り
+- `evaluate_final(board, player, depth=0)`: 勝利 `10000+石差×100+depth`・敗北 `-10000+石差×100-depth`（石差は負）・引き分け `0`。石差を優先し、石差が同じなら残り探索深さで比べて早い勝ちを選好・負けを先送り
 - `AlphaBetaAI.get_best_move_timed(board, player, depth, time_ms)`: 反復深化（深さ 1〜depth を時間制限内で繰り返す）。`time_ms` が `null` のときは `get_best_move` を使用
 - `PlayerColor` の int 値（`Empty=0, Black=1, White=2`）は Python JSON の `"player"` フィールドと直接対応しており変更不可
 

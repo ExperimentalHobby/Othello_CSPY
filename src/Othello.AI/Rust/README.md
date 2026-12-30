@@ -56,7 +56,7 @@ py -m unittest discover -s src/Othello.AI/Python -p "test_*.py"
 
 ## 探索シーケンス
 
-![Rust アルファベータ探索シーケンス](https://www.plantuml.com/plantuml/svg/TLHHJzfG57xlhxZp2I9i-4gcKHDvSpDxC34X8GMgDYijeSN9dcWx6QWuCL7ZffiojXdTc3WtDSFvi7T-XCU2FkqlxFG2fKMyJ-szvtpt-yxvpXsM5JQX96C2e_2Am95dILaXe1L1FmHz7RGzqBT0hu9sMLyfDawAe9tItmheFq0xPvWuflCHFiwA2kcRI2cpaXWKNQmGdsL3OKvX7yPJxZx2ocHYoXaRvcGb59FcE5VpV7JSUTw1SBc38gHNZKpUE3k2T866ZumwmxavLaYoIXjjRBBtSMYQ5rcX7HHWc8afuXt2oucVp71AgCCgBB69g8V41JR59JmaoiMLMJV3HXH-3d5CkWncsNFn2ZvAasLdjibVtpNhfc-0Ta0_qg0Vq1eU_Qjcho_oZOloxUiyg9UtM_dRtGne5pGi-w-QOnX1akB4M7rLtyuPY-Vrt19n8QM8co6uR2nYx7FEmTwCibZOeaT6CTfMOP6RH-tD7AhKE-09YhMAXzIEFOINGp5sde_nBtbnPd2Q5MJE2MfL1Rj2DoZXbcFq5QeaXpefD1aYFWBg4gWbIm-e6cYBfbRIMiYmpRExjcvobLcpQNMRJ1_LZadztKbzumZqt_NtEqOsYuX6jcIKtmP5lBjMkSfzmY1Glu26vjPRnJKluyHeapShA4tzP72G-33hff2p2UYcDpQ9z2pdENjkXLh5GK-szp3HsvPdRpwE56XeYg9nMWwA_MHS2lC2hwJmb_pT90C-2o7ATUDos1PoVRPtaru0THyqpLRT0r0tKKtZfsPKqZrq16mwMYFIs_ztHGKweW8TKSRI3gXxVjBl6l3Xwc-c1yMRurrG2txYxTetgkkWveriXfxsbXdeo6oy-MDixuE-2VfNq4gWbymMgMKiuLtLe1UmhlUOopO4z_h_WMC0d1ssh6DYjkVGQYFJfQ4z7xQPfI-E794INCk_rAt6wd83GTJlna8MrCERp-QuqA7v2Ee7KvssrlZrhRwichee2HCJGV51yvEdSOMNnCUkXFG2Nm19S0zHrAxQ83nv8ecS2M4ZYK_RC28cOy9_)
+![Rust アルファベータ探索シーケンス](https://www.plantuml.com/plantuml/svg/TLHDJnfH5DtFhtXr1H5QtP9gr4HsjgOB4nCICi2eamup10OhNJ4pbOAA5HCbjbgLqjPeIqLjrHJhmZq_mkk0hlmBlVE0OGRnhURDE_UyS-x76uh9R5IEXmL6vcM18w_YCPc0MW3j0BGrK7T1sm2j0kfbRRbGFoc0UagtPT2EGJrdc0Y6yq4-meeowHbFo3EIw1CTh12POVq1JcQVHXBE7iB6oFYa7HlWOh8_BCroZiRvo9Zzl4tXSFf4IAxegQn-TWZ978KFZzZXt2mhn5cvnJOwqVtOFyMBhD02UHbcV9Au1_5ouY7JdEnlgmf8R3Ja8X61JN1H5mbn4Nd6oR11cPz57aCkWr7MMBo23z7Wc3tQqA_j67dJra7Tfnz9qFPf3W_lA-cRYspzedJtFWlAvTr6zcud1Ue5XQNlAnc64IGfGlILTxNDZBvmNiii4WTA2ZePWikY8io-vcpg3PIfme8U7a6q9SCYDuVU6p7KgRlVvHEhPHUf7ha87_E7sJa-pB_bnUc1ALQ8SNPICojO5Vg32cvsZBPCdMJG9wKcWwIFWB88Ij7q0ueAweBXbJGNAcpfxCojarodLYrUdORIPzKZKljqKbi_1ErlxVEMdauZevukwgMFFX7lhfQlCryH1CftKB6vjMPoZSiuCTJGpGfompyP621z67MRorWCTCeRdK1vPkVPQsv2pUHWJxR-OQ2xPSzQV1mfKB4f2lffoIVsaZ4fm0kydC0jkSgJ_ZwJ8SHryd9O5d9pjdkRd0Tb3rJLajrzKFBeflvRrSl9BZwy5X_D4UdU_mzDUTkcl6rJ-k8MABiUL8ohjxvzZ0wkyhZhfKG-yVPe1vISXxWV8DnDX5vP0oMhfrCKrzsvj-sy_k6Vlha7MXwq7w0MGIiQLLDAcDM7YG0jXwb-fDyiS_7eI3onpOIzw6Ot6PojqJGhotHuQ8sCPOpf8nGBIb6ksTAqWVMLfJgIAB_q-JGe1xVVZ0cYS_G5b6t3dRfQ__EpjgGOlgW8WnD9yOtpa9SHcPV4vuwez0OV1Kbm3bBMZjmWFNaXYPn1OH69hzqGCiR3mdy0)
 
 <details>
 <summary>PlantUML ソース</summary>
@@ -93,7 +93,7 @@ loop 各有効手 (r, c)
     else 両者とも有効手なし（終局）
         AB -> EF : evaluate_final(board, player, depth)
         activate EF
-        EF --> AB : 勝ち: +(10000+depth)\n負け: -(10000+depth)\n引き分け: 0
+        EF --> AB : 勝ち: 10000+石差×100+depth\n負け: -10000+石差×100-depth\n引き分け: 0
         deactivate EF
     else 現在プレイヤーのみ有効手なし（パス）
         AB -> AB : alpha_beta(board, depth-1,\nα, β, !is_maximizing, player)

@@ -44,7 +44,7 @@ const DIRS: [(i32, i32); 8] = [
 // 評価関数の定数同期について（Issue #129）
 //
 // 以下の WEIGHTS、および evaluate() 内のフェーズ閾値（44/20）・係数
-// （20/10/25/5/10）・evaluate_final() の終局値（10000+depth）は、
+// （20/10/25/5/10）・evaluate_final() の終局値（10000+石差×100+depth）は、
 // Python（Othello.AI/Python/evaluator.py）・C#（Othello.AI/CSharp/Evaluator.cs）
 // の 3 実装に重複して存在する。
 // いずれか 1 箇所を変更する場合は、必ず 3 ファイルすべてを同時に更新すること。
@@ -489,8 +489,9 @@ fn evaluate(board: &Board, player: i8) -> i32 {
     weight_score + mobility * 10 + stability_score + frontier_score
 }
 
-/// 終局評価: 石数差で勝敗を表現し、残り depth を加味して「早い決着」を選好する
-/// （evaluator.evaluate_final と同一: 勝ち +(10000+depth) / 負け -(10000+depth) / 引き分け 0）。
+/// 終局評価: 勝敗を最優先し、次に石差、最後に残り depth（早い勝ち・遅い負け）で比べる
+/// （evaluator.evaluate_final と同一: 勝ち 10000+石差×100+depth /
+/// 負け -10000+石差×100-depth / 引き分け 0。石差は盤上の石の数の差）。
 fn evaluate_final(board: &Board, player: i8, depth: i32) -> i32 {
     let opp = opponent(player);
     let mut my_count = 0i32;
@@ -505,9 +506,9 @@ fn evaluate_final(board: &Board, player: i8, depth: i32) -> i32 {
     }
 
     if my_count > opp_count {
-        10000 + depth
+        10000 + (my_count - opp_count) * 100 + depth
     } else if my_count < opp_count {
-        -(10000 + depth)
+        -10000 + (my_count - opp_count) * 100 - depth
     } else {
         0
     }
@@ -1328,8 +1329,8 @@ mod tests {
     #[test]
     fn evaluate_final_win_lose_draw() {
         let win = filled_board(BLACK);
-        assert_eq!(evaluate_final(&win, BLACK, 0), 10000);
-        assert_eq!(evaluate_final(&win, WHITE, 0), -10000);
+        assert_eq!(evaluate_final(&win, BLACK, 0), 16400);
+        assert_eq!(evaluate_final(&win, WHITE, 0), -16400);
 
         // 上半分 黒・下半分 白の同数盤面
         let mut draw: Board = [EMPTY; SIZE * SIZE];
@@ -1345,9 +1346,9 @@ mod tests {
     fn evaluate_final_prefers_faster_decision() {
         let win = filled_board(BLACK);
         assert!(evaluate_final(&win, BLACK, 5) > evaluate_final(&win, BLACK, 1));
-        assert_eq!(evaluate_final(&win, BLACK, 5), 10005);
+        assert_eq!(evaluate_final(&win, BLACK, 5), 16405);
         assert!(evaluate_final(&win, WHITE, 5) < evaluate_final(&win, WHITE, 1));
-        assert_eq!(evaluate_final(&win, WHITE, 5), -10005);
+        assert_eq!(evaluate_final(&win, WHITE, 5), -16405);
     }
 
     // ===== evaluate() / evaluate_final() の golden value テスト（Issue #129） =====
@@ -1407,9 +1408,9 @@ mod tests {
     #[test]
     fn evaluate_final_golden_win_lose_draw() {
         let win = filled_board(BLACK);
-        assert_eq!(evaluate_final(&win, BLACK, 0), 10000);
-        assert_eq!(evaluate_final(&win, BLACK, 5), 10005);
-        assert_eq!(evaluate_final(&win, WHITE, 3), -10003);
+        assert_eq!(evaluate_final(&win, BLACK, 0), 16400);
+        assert_eq!(evaluate_final(&win, BLACK, 5), 16405);
+        assert_eq!(evaluate_final(&win, WHITE, 3), -16403);
 
         let mut draw: Board = [EMPTY; SIZE * SIZE];
         for r in 0..SIZE {
@@ -1752,5 +1753,47 @@ mod tests {
         let mut tt = TimedTT::new();
         let stored = search_initial(2, 1_000_000, 1_000_001, &mut tt);
         assert_eq!(stored, None);
+    }
+
+    // ---- 終局評価の石差（Issue #267） ----
+
+    /// 先頭から black 個が黒、残りが白の盤面を返す。
+    fn board_with_black(black: usize) -> Board {
+        let mut board = filled_board(WHITE);
+        board[..black].fill(BLACK);
+        board
+    }
+
+    #[test]
+    fn evaluate_final_bigger_win_scores_higher() {
+        let big = evaluate_final(&board_with_black(52), BLACK, 0);
+        assert!(big > evaluate_final(&board_with_black(33), BLACK, 0));
+    }
+
+    #[test]
+    fn evaluate_final_narrower_loss_scores_higher() {
+        let narrow = evaluate_final(&board_with_black(31), BLACK, 0);
+        assert!(narrow > evaluate_final(&board_with_black(12), BLACK, 0));
+    }
+
+    #[test]
+    fn evaluate_final_disc_difference_outranks_depth() {
+        let by_discs = evaluate_final(&board_with_black(34), BLACK, 0);
+        assert!(by_discs > evaluate_final(&board_with_black(33), BLACK, 60));
+    }
+
+    #[test]
+    fn lost_position_chooses_narrowest_loss() {
+        let board = board_from_rows([
+            [1, 2, 2, 2, 2, 2, 0, 2],
+            [1, 2, 2, 2, 2, 2, 0, 2],
+            [1, 2, 2, 2, 2, 2, 2, 2],
+            [1, 1, 2, 2, 2, 2, 2, 0],
+            [2, 2, 2, 2, 1, 1, 2, 1],
+            [2, 2, 2, 1, 1, 1, 2, 1],
+            [1, 1, 1, 1, 2, 2, 1, 1],
+            [0, 0, 1, 1, 1, 1, 1, 1],
+        ]);
+        assert_eq!(best_move(&board, WHITE, 12), Some((7, 1)));
     }
 }
