@@ -15,7 +15,7 @@
 ## ビルド・実行コマンド
 
 ```bash
-# Rust 拡張のビルド（任意。未ビルド時は純 Python にフォールバック）
+# Rust 拡張のビルド（実行には任意。未ビルド時は純 Python にフォールバック。parity テストには必須）
 pwsh -File src/Othello.AI/Rust/build_rust.ps1
 
 # ビルド（WinUI3 は -p:Platform=x64 を指定した場合のみ含まれる）
@@ -24,8 +24,9 @@ dotnet build Othello.slnx
 # C# テスト（E2E は環境変数 OTHELLO_UI_TESTS=1 がないと Skip される）
 dotnet test Othello.slnx
 
-# Python テスト（Rust/Python parity を含む）
-py -m unittest discover -s src/Othello.AI/Python -p "test_*.py"
+# Python テスト（parity は Rust 拡張が未ビルドだとスキップされ、成功扱いになる）
+py -m unittest discover -s src/Othello.AI/Python -p "test_*.py"      # Windows（py がなければ python）
+python3 -m unittest discover -s src/Othello.AI/Python -p "test_*.py"  # Linux
 
 # 起動
 dotnet run --project src/Othello.GUI/WPF/Othello.WPF.csproj
@@ -134,7 +135,7 @@ Python プロセスのライフサイクル: `StartNewGame()` で起動 → `End
 - **作業完了時の要件**: 作業を終了する際は、以下の状態で完了すること。これらの要件を満たさずに作業を終了しない
   1. **ビルドエラーがないこと** — 変更した範囲の `dotnet build` が成功すること
   2. **警告がないこと** — 未使用 using・未使用フィールドなど、IDE/コンパイラの警告が出ていないこと。CI と同じく、変更した C# プロジェクトは `dotnet format <csproj> --verify-no-changes`、Python は `ruff check src/Othello.AI/Python` が成功すること
-  3. **テストが全てパスしていること** — `dotnet test` で全テストが成功すること。AI 層に触れた場合は `test_parity.py`（Rust/Python 一致検証）も実行すること
+  3. **テストが全てパスしていること** — `dotnet test` で全テストが成功すること。AI 層に触れた場合は Rust 拡張をビルドしたうえで `test_parity.py`（Rust/Python 一致検証）も実行し、スキップされていないことを確認すること
   4. **コミット・プッシュが完了していること** — ただし**ユーザーの明示的な指示がない限りコミットは実行しない**。コミット可能な状態まで整えたうえでコミットメッセージ案を提示する
 - **Issue をクローズする際はチェックボックスの完了状況を見直すこと**: タスクリスト形式の Issue をクローズする前に、各項目が実際に完了しているかをコード・CI 実行結果で確認し、完了している項目はチェックを入れてからクローズする。Issue 本文に書かれた文言をそのまま信用しない。実装方法が Issue の記述と異なるなど完了と断定できない場合は、独断でチェックせずユーザーに確認する
 
