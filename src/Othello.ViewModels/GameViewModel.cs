@@ -609,10 +609,15 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 
 		(_ai as IDisposable)?.Dispose();
 		_ai = null;
+		DisposeCpuAis();
 
 		try
 		{
-			_ai = _aiFactory(Difficulty);
+			// 復元した対戦モードが CPU vs CPU の場合は、同期開始でも両方の AI が要る
+			if (IsCpuVsCpu)
+				(_blackCpuAi, _whiteCpuAi) = CreateCpuAis();
+			else
+				_ai = _aiFactory(Difficulty);
 		}
 		catch (Exception ex)
 		{
@@ -622,6 +627,24 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		}
 
 		ApplyNewGameState();
+	}
+
+	/// <summary>CPU vs CPU 用の黒と白の AI を生成する。</summary>
+	private (IAIStrategy Black, IAIStrategy White) CreateCpuAis()
+	{
+		// 黒→白の順で生成する。白の生成が失敗した場合、既に生成済みの黒を
+		// Dispose してから例外を再送出する（Issue #191: タプル式の同時評価では
+		// 黒の生成成功後に白が失敗すると黒への参照が失われリークしていた）。
+		var black = _cpuVsCpuAiFactory(BlackDifficulty);
+		try
+		{
+			return (black, _cpuVsCpuAiFactory(WhiteDifficulty));
+		}
+		catch
+		{
+			(black as IDisposable)?.Dispose();
+			throw;
+		}
 	}
 
 	/// <summary>
@@ -652,23 +675,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 			(IAIStrategy Black, IAIStrategy White)? newCpuAis = null;
 			try
 			{
-				// 黒→白の順で生成する。白の生成が失敗した場合、既に生成済みの黒を
-				// Dispose してから例外を再送出する（Issue #191: タプル式の同時評価では
-				// 黒の生成成功後に白が失敗すると黒への参照が失われリークしていた）。
-				newCpuAis = await Task.Run(() =>
-				{
-					var black = _cpuVsCpuAiFactory(BlackDifficulty);
-					try
-					{
-						var white = _cpuVsCpuAiFactory(WhiteDifficulty);
-						return (black, white);
-					}
-					catch
-					{
-						(black as IDisposable)?.Dispose();
-						throw;
-					}
-				});
+				newCpuAis = await Task.Run(CreateCpuAis);
 			}
 			catch (Exception ex)
 			{

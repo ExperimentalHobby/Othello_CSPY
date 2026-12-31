@@ -87,4 +87,19 @@ public class SettingsPersistenceTests : IDisposable
 
 		await TestWait.UntilAsync(() => vm.BoardSquares.Any(s => s.IsHint), "ヒントが表示されませんでした");
 	}
+
+	/// <summary>
+	/// CPU vs CPU の設定が保存された状態で、同期開始するコンストラクタを使えることを確認する。
+	/// パス条件: 例外が出ず、開始ボタン待ち（IsPaused）の CPU vs CPU になること。
+	/// </summary>
+	[Fact]
+	public void Constructor_WithRestoredCpuVsCpu_StartsPaused()
+	{
+		OthelloSettingsManager.Save(new OthelloSettings { GameModeIndex = 1 }, _path);
+
+		using var vm = new GameViewModel(d => new FakeAI(d), settingsFilePath: _path, cpuVsCpuAiFactory: d => new FakeAI(d));
+
+		Assert.True(vm.IsCpuVsCpu);
+		Assert.True(vm.IsPaused);
+	}
 }
