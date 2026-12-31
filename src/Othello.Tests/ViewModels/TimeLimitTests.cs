@@ -22,6 +22,14 @@ public class TimeLimitTests
 			=> OthelloRules.GetValidMoves(board, playerColor)[0];
 	}
 
+	private sealed class ThrowingAI : IAIStrategy
+	{
+		public DifficultyLevel Difficulty => DifficultyLevel.Easy;
+		public string EngineName => "AI: Throwing";
+		public Position GetBestMove(Board board, PlayerColor playerColor)
+			=> throw new InvalidOperationException("テスト用の例外");
+	}
+
 	private static GameViewModel MakeVm(DifficultyLevel diff = DifficultyLevel.Medium)
 		=> new(d => new FakeAI(d), settings: new OthelloSettings(), settingsFilePath: TestEnvironmentIsolation.NewSettingsFilePath()) { DifficultyIndex = (int)diff };
 
@@ -346,8 +354,8 @@ public class TimeLimitTests
 	// ===== 時間切れ強制着手 =====
 
 	/// <summary>
-	/// 時間切れ時に有効手[0]が自動着手されることを確認する。
-	/// パス条件: ForcePlayForTest() 呼び出し後にボードが進んでいること（石数が変化）。
+	/// 時間切れ時に自動着手されることを確認する。
+	/// パス条件: ForcePlayRecommendedMove() 呼び出し後にボードが進んでいること（石数が変化）。
 	/// </summary>
 	[Fact]
 	public async Task TimeUp_ForcesMove()
@@ -358,7 +366,7 @@ public class TimeLimitTests
 		vm.StartNewGame();
 
 		// 時間切れ時に呼ばれる強制着手を、タイマーを待たず直接呼ぶ
-		vm.ForcePlayFirstValidMove();
+		vm.ForcePlayRecommendedMove();
 		// 着手後にAIが非同期(fire-and-forget)で応答するため、応答の反映（石数 +2、処理中フラグ解除）を待つ
 		await TestWait.UntilAsync(
 			() => vm.BlackScore + vm.WhiteScore == 6 && !vm.IsAIThinking,
@@ -366,6 +374,59 @@ public class TimeLimitTests
 
 		// 人間（黒）が着手したので黒石が増えているはず
 		Assert.True(vm.BlackScore > 2);
+	}
+
+	/// <summary>
+	/// 先頭の有効手が X打ちになる局面で時間切れになると、ヒントと同じ AI の推奨手が打たれることを確認する（Issue #270）。
+	/// パス条件: 棋譜の 1 手目が (5,3) で、(1,1) ではないこと。
+	/// </summary>
+	[Fact]
+	public void TurnTimerExpired_WhenFirstValidMoveIsXSquare_PlaysRecommendedMove()
+	{
+		using var vm = MakeVm(DifficultyLevel.Medium);
+		vm.IsTimeLimitEnabled = true;
+		vm.StartNewGame();
+		var board = MakeXSquareFirstBoard();
+		Assert.Equal(new Position(1, 1), OthelloRules.GetValidMoves(board, PlayerColor.Black)[0]); // 前提条件確認
+		vm.LoadStateForTest(board, PlayerColor.Black);
+
+		vm.ExpireTurnTimerForTest();
+
+		var move = vm.KifuMovesForTest[0];
+		Assert.Equal((5, 3), (move.Row, move.Col));
+	}
+
+	/// <summary>
+	/// ヒント用 AI が例外を出しても、時間切れで有効手が打たれることを確認する。
+	/// パス条件: 棋譜の 1 手目が有効手の先頭 (1,1) であること。
+	/// </summary>
+	[Fact]
+	public void TurnTimerExpired_WhenHintAiThrows_PlaysFirstValidMove()
+	{
+		using var vm = new GameViewModel(d => new FakeAI(d), settings: new OthelloSettings(),
+			settingsFilePath: TestEnvironmentIsolation.NewSettingsFilePath(), hintAiFactory: _ => new ThrowingAI());
+		vm.IsTimeLimitEnabled = true;
+		vm.StartNewGame();
+		vm.LoadStateForTest(MakeXSquareFirstBoard(), PlayerColor.Black);
+
+		vm.ExpireTurnTimerForTest();
+
+		var move = vm.KifuMovesForTest[0];
+		Assert.Equal((1, 1), (move.Row, move.Col));
+	}
+
+	/// <summary>黒番で、行優先の先頭の有効手が X打ち (1,1) になる局面を作る。</summary>
+	private static Board MakeXSquareFirstBoard()
+	{
+		var board = new Board();
+		for (int row = 0; row < Board.BoardSize; row++)
+			for (int col = 0; col < Board.BoardSize; col++)
+				board.SetPiece(row, col, PlayerColor.Empty);
+		board.SetPiece(2, 2, PlayerColor.White);
+		board.SetPiece(3, 3, PlayerColor.Black);
+		board.SetPiece(5, 4, PlayerColor.White);
+		board.SetPiece(5, 5, PlayerColor.Black);
+		return board;
 	}
 
 	// ===== Undo =====

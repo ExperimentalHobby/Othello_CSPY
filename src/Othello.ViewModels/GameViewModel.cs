@@ -1123,25 +1123,36 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 	}
 
 	/// <summary>
-	/// TurnTimerService.Expired のハンドラ。時間切れ時に有効手[0]を強制着手する。
+	/// TurnTimerService.Expired のハンドラ。時間切れ時に推奨手を強制着手する。
 	/// </summary>
 	private void OnTurnTimerExpired()
 	{
 		if (IsTimeLimitEnabled && IsGameInProgress && _engine.CurrentPlayer == HumanColor)
 		{
 			StatusMessage = "時間切れ！自動着手します";
-			ForcePlayFirstValidMove();
+			ForcePlayRecommendedMove();
 		}
 	}
 
 	/// <summary>
-	/// 有効手[0]を強制着手する。制限時間切れ時に呼ばれる。
+	/// ヒントと同じ AI の推奨手を強制着手する。制限時間切れ時に呼ばれる。
 	/// </summary>
-	public void ForcePlayFirstValidMove()
+	public void ForcePlayRecommendedMove()
 	{
 		var validMoves = OthelloRules.GetValidMoves(_engine.CurrentBoard, HumanColor);
 		if (validMoves.Count == 0) return;
-		HandlePlayerMove(validMoves[0]);
+		// 深さ 2 の探索はすぐ終わるため同期で呼ぶ（非同期にすると計算中の Undo・新規ゲームと競合する）
+		Position move;
+		try
+		{
+			move = _hintAiFactory(DifficultyLevel.Easy).GetBestMove(_engine.CurrentBoard.Clone(), HumanColor);
+		}
+		catch
+		{
+			// 時間切れのまま手番が止まらないように、AI が失敗しても必ず打つ
+			move = validMoves[0];
+		}
+		HandlePlayerMove(move);
 	}
 
 	/// <summary>
