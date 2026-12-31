@@ -61,7 +61,7 @@ public class PythonSubprocessAIIntegrationTests
 	[Fact]
 	public void LastOpeningName_BookMove_ReturnsNameAndClearsOnNextRequest()
 	{
-		if (!File.Exists(ScriptPath)) return;
+		Assert.True(File.Exists(ScriptPath), $"ai.py が出力ディレクトリにありません: {ScriptPath}");
 
 		var engine = new Technopro.Othello.Core.Game.GameEngine();
 		engine.Initialize();
