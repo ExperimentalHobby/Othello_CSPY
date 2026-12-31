@@ -27,6 +27,12 @@ internal static class TestEnvironmentIsolation
 	internal static void Initialize()
 	{
 		StatsRepository.DefaultFilePath = Path.Combine(IsolatedDirectory, "stats.json");
-		OthelloSettingsManager.DefaultFilePath = Path.Combine(IsolatedDirectory, "settings.json");
+		// 設定は値の変更のたびに保存されるため、パスを省略したテスト同士が影響し合わないよう、
+		// 既定パスをディレクトリにして「保存は失敗、読み込みは既定値」にする
+		var unwritablePath = Path.Combine(IsolatedDirectory, "settings.json");
+		if (File.Exists(unwritablePath))
+			File.Delete(unwritablePath);
+		Directory.CreateDirectory(unwritablePath);
+		OthelloSettingsManager.DefaultFilePath = unwritablePath;
 	}
 }

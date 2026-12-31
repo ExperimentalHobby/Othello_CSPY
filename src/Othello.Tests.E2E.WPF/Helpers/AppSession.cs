@@ -21,12 +21,14 @@ public sealed class AppSession : IDisposable
 	/// <summary>要素が見つかるまでの待機上限。</summary>
 	private static readonly TimeSpan ElementTimeout = TimeSpan.FromSeconds(10);
 
+	private readonly string _settingsPath;
 	private readonly Application _app;
 	private readonly UIA3Automation _automation;
 	private bool _disposed;
 
-	private AppSession(Application app, UIA3Automation automation, Window mainWindow)
+	private AppSession(Application app, UIA3Automation automation, Window mainWindow, string settingsPath)
 	{
+		_settingsPath = settingsPath;
 		_app = app;
 		_automation = automation;
 		MainWindow = mainWindow;
@@ -49,10 +51,14 @@ public sealed class AppSession : IDisposable
 		if (!File.Exists(exePath))
 			throw new FileNotFoundException("起動対象の exe が見つかりません。", exePath);
 
-		var app = Application.Launch(new ProcessStartInfo(exePath)
+		var startInfo = new ProcessStartInfo(exePath)
 		{
 			WorkingDirectory = AppContext.BaseDirectory,
-		});
+		};
+		// 開発者の設定を読んで結果が変わったり、テストの操作で書き換えたりしないように隔離する
+		var settingsPath = Path.Combine(Path.GetTempPath(), $"othello_e2e_settings_{Guid.NewGuid():N}.json");
+		startInfo.Environment["OTHELLO_SETTINGS_PATH"] = settingsPath;
+		var app = Application.Launch(startInfo);
 		// UIA3Automation の生成（COM 初期化）も失敗しうるため、起動済みの app を閉じられるよう try 内で生成する
 		UIA3Automation? automation = null;
 		try
@@ -61,7 +67,7 @@ public sealed class AppSession : IDisposable
 			automation = new UIA3Automation();
 			var mainWindow = app.GetMainWindow(automation, LaunchTimeout)
 				?? throw new TimeoutException($"{LaunchTimeout.TotalSeconds} 秒以内にメインウィンドウが表示されませんでした。");
-			return new AppSession(app, automation, mainWindow);
+			return new AppSession(app, automation, mainWindow, settingsPath);
 		}
 		catch
 		{
@@ -130,6 +136,7 @@ public sealed class AppSession : IDisposable
 			finally
 			{
 				_automation.Dispose();
+				File.Delete(_settingsPath);
 			}
 		}
 	}

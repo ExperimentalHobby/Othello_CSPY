@@ -118,7 +118,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		{
 			if (!SetProperty(ref _isTimeLimitEnabled, value)) return;
 			RestartTurnTimer();
-			SaveTimeLimitSettings();
+			SaveSettings();
 		}
 	}
 
@@ -136,14 +136,26 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 	}
 
 	/// <summary>
-	/// 制限時間の ON/OFF と秒数を設定ファイルに保存する。秒数は UI 層から TextBox 確定時に呼ぶ。
+	/// 設定を設定ファイルに保存する。制限時間の秒数は UI 層から TextBox 確定時に呼ぶ。
 	/// 保存に失敗しても例外は投げず、ログに残すのみとする（設定保存の失敗でゲームを止めないため）。
 	/// </summary>
-	public void SaveTimeLimitSettings()
+	public void SaveSettings()
 	{
-		bool saved = OthelloSettingsManager.Save(new OthelloSettings { IsTimeLimitEnabled = _isTimeLimitEnabled, TimeLimitSeconds = _timeLimitSeconds }, _settingsFilePath);
-		if (!saved)
-			Debug.WriteLine("制限時間設定の保存に失敗しました。");
+		// ファイル全体を置き換えるため、変えていない項目もすべて書き出す
+		var settings = new OthelloSettings
+		{
+			IsTimeLimitEnabled = _isTimeLimitEnabled,
+			TimeLimitSeconds = _timeLimitSeconds,
+			DifficultyIndex = DifficultyIndex,
+			HumanColorIndex = HumanColorIndex,
+			IsHintEnabled = _isHintEnabled,
+			GameModeIndex = GameModeIndex,
+			BlackDifficultyIndex = BlackDifficultyIndex,
+			WhiteDifficultyIndex = WhiteDifficultyIndex,
+			CpuVsCpuDelayIndex = _cpuVsCpuDelayIndex,
+		};
+		if (!OthelloSettingsManager.Save(settings, _settingsFilePath))
+			Debug.WriteLine("設定の保存に失敗しました。");
 	}
 
 	/// <summary>現在の手番の残り秒数。制限時間 OFF または AI ターン中は 0。</summary>
@@ -203,6 +215,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		set
 		{
 			if (!SetProperty(ref _difficulty, value)) return;
+			SaveSettings();
 			RestartIfConfiguringBeforeFirstMove();
 		}
 	}
@@ -235,6 +248,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		set
 		{
 			if (!SetProperty(ref _isHintEnabled, value)) return;
+			SaveSettings();
 			if (!value)
 			{
 				ClearHint();
@@ -251,7 +265,12 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		get => _humanColor;
 		// 初手前に色を変えたら、手番割り当てが整合するようゲームを再起動する
 		// （再起動しないと CurrentPlayer と HumanColor が食い違いソフトロックする）
-		set { if (SetProperty(ref _humanColor, value)) RestartIfConfiguringBeforeFirstMove(); }
+		set
+		{
+			if (!SetProperty(ref _humanColor, value)) return;
+			SaveSettings();
+			RestartIfConfiguringBeforeFirstMove();
+		}
 	}
 
 	/// <summary>
@@ -296,6 +315,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		set
 		{
 			if (!SetProperty(ref _gameMode, value)) return;
+			SaveSettings();
 			OnPropertyChanged(nameof(GameModeIndex));
 			OnPropertyChanged(nameof(IsCpuVsCpu));
 			OnPropertyChanged(nameof(IsHumanVsCpu));
@@ -381,6 +401,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		set
 		{
 			if (!SetProperty(ref _blackDifficulty, value)) return;
+			SaveSettings();
 			OnPropertyChanged(nameof(BlackDifficultyIndex));
 			if (IsCpuVsCpu) RestartIfConfiguringBeforeFirstMove();
 		}
@@ -400,6 +421,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		set
 		{
 			if (!SetProperty(ref _whiteDifficulty, value)) return;
+			SaveSettings();
 			OnPropertyChanged(nameof(WhiteDifficultyIndex));
 			if (IsCpuVsCpu) RestartIfConfiguringBeforeFirstMove();
 		}
@@ -423,6 +445,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 			if (!SetProperty(ref _cpuVsCpuDelayIndex, Math.Clamp(value, 0, 3))) return;
 			_cpuVsCpuDelayMs = CpuVsCpuDelayOptions[_cpuVsCpuDelayIndex];
 			OnPropertyChanged(nameof(CpuVsCpuDelayMs));
+			SaveSettings();
 		}
 	}
 
@@ -496,11 +519,19 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		_turnTimer.Tick += OnTurnTimerTick;
 		_turnTimer.Expired += OnTurnTimerExpired;
 
-		// 設定ファイルから制限時間を読み込む（注入されなければファイル、なければ OFF・30 秒）
+		// 設定ファイルから前回の設定を読み込む（注入されなければファイル、なければ既定値）
 		var loadedSettings = settings ?? OthelloSettingsManager.Load(_settingsFilePath);
 		_timeLimitSeconds = loadedSettings.TimeLimitSeconds;
 		// setter を通すと読み込んだだけで書き戻してしまうため、フィールドへ直接代入する
 		_isTimeLimitEnabled = loadedSettings.IsTimeLimitEnabled;
+		_difficulty = (DifficultyLevel)loadedSettings.DifficultyIndex;
+		_humanColor = loadedSettings.HumanColorIndex == 0 ? PlayerColor.Black : PlayerColor.White;
+		_isHintEnabled = loadedSettings.IsHintEnabled;
+		_gameMode = (GameMode)loadedSettings.GameModeIndex;
+		_blackDifficulty = (DifficultyLevel)loadedSettings.BlackDifficultyIndex;
+		_whiteDifficulty = (DifficultyLevel)loadedSettings.WhiteDifficultyIndex;
+		_cpuVsCpuDelayIndex = loadedSettings.CpuVsCpuDelayIndex;
+		_cpuVsCpuDelayMs = CpuVsCpuDelayOptions[_cpuVsCpuDelayIndex];
 
 		NewGameCommand = new RelayCommand(() => _ = StartNewGameAsync());
 		SquareClickedCommand = new RelayCommand<Position>(SquareClicked);
@@ -578,10 +609,15 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 
 		(_ai as IDisposable)?.Dispose();
 		_ai = null;
+		DisposeCpuAis();
 
 		try
 		{
-			_ai = _aiFactory(Difficulty);
+			// 復元した対戦モードが CPU vs CPU の場合は、同期開始でも両方の AI が要る
+			if (IsCpuVsCpu)
+				(_blackCpuAi, _whiteCpuAi) = CreateCpuAis();
+			else
+				_ai = _aiFactory(Difficulty);
 		}
 		catch (Exception ex)
 		{
@@ -591,6 +627,24 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		}
 
 		ApplyNewGameState();
+	}
+
+	/// <summary>CPU vs CPU 用の黒と白の AI を生成する。</summary>
+	private (IAIStrategy Black, IAIStrategy White) CreateCpuAis()
+	{
+		// 黒→白の順で生成する。白の生成が失敗した場合、既に生成済みの黒を
+		// Dispose してから例外を再送出する（Issue #191: タプル式の同時評価では
+		// 黒の生成成功後に白が失敗すると黒への参照が失われリークしていた）。
+		var black = _cpuVsCpuAiFactory(BlackDifficulty);
+		try
+		{
+			return (black, _cpuVsCpuAiFactory(WhiteDifficulty));
+		}
+		catch
+		{
+			(black as IDisposable)?.Dispose();
+			throw;
+		}
 	}
 
 	/// <summary>
@@ -621,23 +675,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 			(IAIStrategy Black, IAIStrategy White)? newCpuAis = null;
 			try
 			{
-				// 黒→白の順で生成する。白の生成が失敗した場合、既に生成済みの黒を
-				// Dispose してから例外を再送出する（Issue #191: タプル式の同時評価では
-				// 黒の生成成功後に白が失敗すると黒への参照が失われリークしていた）。
-				newCpuAis = await Task.Run(() =>
-				{
-					var black = _cpuVsCpuAiFactory(BlackDifficulty);
-					try
-					{
-						var white = _cpuVsCpuAiFactory(WhiteDifficulty);
-						return (black, white);
-					}
-					catch
-					{
-						(black as IDisposable)?.Dispose();
-						throw;
-					}
-				});
+				newCpuAis = await Task.Run(CreateCpuAis);
 			}
 			catch (Exception ex)
 			{

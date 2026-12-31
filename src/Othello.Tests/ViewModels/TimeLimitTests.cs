@@ -512,7 +512,7 @@ public class TimeLimitTests
 		Assert.Equal(remainingAtDispose, vm.RemainingSeconds);
 	}
 
-	// ===== SaveTimeLimitSettings の永続化結合テスト =====
+	// ===== SaveSettings の永続化結合テスト =====
 
 	/// <summary>
 	/// 0 以下の timeLimitSeconds を持つ設定ファイルから GameViewModel を生成すると、
@@ -556,20 +556,20 @@ public class TimeLimitTests
 	}
 
 	/// <summary>
-	/// SaveTimeLimitSettings() で保存した TimeLimitSeconds が、
+	/// SaveSettings() で保存した TimeLimitSeconds が、
 	/// 同じ設定ファイルパスを指す別の GameViewModel インスタンス（settings 省略 = Load() 経由）
 	/// に正しく反映されることを確認する。
 	/// パス条件: 新しいインスタンスの TimeLimitSeconds が保存した値と一致すること。
 	/// </summary>
 	[Fact]
-	public void SaveTimeLimitSettings_ReflectsInNewInstance_ViaFile()
+	public void SaveSettings_ReflectsInNewInstance_ViaFile()
 	{
 		var tmpFile = Path.Combine(Path.GetTempPath(), $"othello_settings_test_{Guid.NewGuid():N}.json");
 		try
 		{
 			var vm1 = new GameViewModel(d => new FakeAI(d), settings: new OthelloSettings(), settingsFilePath: tmpFile);
 			vm1.TimeLimitSeconds = 42;
-			vm1.SaveTimeLimitSettings();
+			vm1.SaveSettings();
 
 			// settings を省略することで OthelloSettingsManager.Load(tmpFile) 経由の読み込みを強制する
 			var vm2 = new GameViewModel(d => new FakeAI(d), settingsFilePath: tmpFile);
@@ -614,14 +614,14 @@ public class TimeLimitTests
 	/// パス条件: 新しいインスタンスの IsTimeLimitEnabled == true かつ TimeLimitSeconds == 42。
 	/// </summary>
 	[Fact]
-	public void SaveTimeLimitSettings_KeepsEnabledState()
+	public void SaveSettings_KeepsEnabledState()
 	{
 		var tmpFile = Path.Combine(Path.GetTempPath(), $"othello_settings_test_{Guid.NewGuid():N}.json");
 		try
 		{
 			using var vm1 = new GameViewModel(d => new FakeAI(d), settings: new OthelloSettings { IsTimeLimitEnabled = true }, settingsFilePath: tmpFile);
 			vm1.TimeLimitSeconds = 42;
-			vm1.SaveTimeLimitSettings();
+			vm1.SaveSettings();
 
 			using var vm2 = new GameViewModel(d => new FakeAI(d), settingsFilePath: tmpFile);
 			Assert.True(vm2.IsTimeLimitEnabled);
@@ -636,11 +636,11 @@ public class TimeLimitTests
 
 	/// <summary>
 	/// 書き込み不可能な保存先（既存ディレクトリをファイルパスとして注入）でも
-	/// SaveTimeLimitSettings() が例外を投げないことを確認する。
+	/// SaveSettings() が例外を投げないことを確認する。
 	/// パス条件: 例外が伝播しないこと。
 	/// </summary>
 	[Fact]
-	public void SaveTimeLimitSettings_WhenTargetIsDirectory_DoesNotThrow()
+	public void SaveSettings_WhenTargetIsDirectory_DoesNotThrow()
 	{
 		var directoryPath = Path.Combine(Path.GetTempPath(), $"othello_settings_dir_{Guid.NewGuid():N}");
 		Directory.CreateDirectory(directoryPath);
@@ -648,7 +648,7 @@ public class TimeLimitTests
 		{
 			var vm = new GameViewModel(d => new FakeAI(d), settings: new OthelloSettings(), settingsFilePath: directoryPath);
 
-			var exception = Record.Exception(() => vm.SaveTimeLimitSettings());
+			var exception = Record.Exception(() => vm.SaveSettings());
 
 			Assert.Null(exception);
 		}

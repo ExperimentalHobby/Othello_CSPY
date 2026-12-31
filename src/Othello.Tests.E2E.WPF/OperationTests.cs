@@ -99,7 +99,7 @@ public class OperationTests
 		WaitForHumanTurn(session);
 	}
 
-	/// <summary>難易度 ComboBox から「ビギナー」を選ぶ（既定はノーマルで永続化されないため毎回選ぶ）。</summary>
+	/// <summary>難易度 ComboBox から「ビギナー」を選ぶ（起動ごとに空の設定を使い、既定はノーマルになるため毎回選ぶ）。</summary>
 	private static void SelectBeginner(AppSession session)
 		=> session.GetElement("DifficultyComboBox").AsComboBox().Select(BeginnerIndex);
 
