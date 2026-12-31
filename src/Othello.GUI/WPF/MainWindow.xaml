@@ -459,8 +459,14 @@
 
         <!-- ステータスバー -->
         <Grid Grid.Row="2" Background="{StaticResource MenuDarkGreenBrush}" Height="40">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
             <TextBlock AutomationProperties.AutomationId="StatusMessageText" Text="{Binding StatusMessage}" Foreground="{StaticResource WhiteTextBrush}"
-                       FontSize="12" VerticalAlignment="Center" Margin="10,0"/>
+                       FontSize="12" VerticalAlignment="Center" Margin="10,0" TextTrimming="CharacterEllipsis"/>
+            <TextBlock AutomationProperties.AutomationId="OpeningNameText" Text="{Binding OpeningDisplay}" Foreground="{StaticResource WhiteTextBrush}"
+                       FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0" Grid.Column="1"/>
         </Grid>
     </Grid>
 </Window>

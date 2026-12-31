@@ -14,7 +14,8 @@ IPC プロトコル（改行区切り JSON）:
         random_margin : 最善手との評価値の差がこの値以内の手からランダムに選ぶ。
                         Beginner/Easy/Medium=10、Hard/Expert=null（常に最善手）
 
-    レスポンス（成功）: {"row": int, "col": int}
+    レスポンス（成功）: {"row": int, "col": int, "opening": str}
+        opening : 着手後の局面の定石名。定石を使う難易度（depth >= 5）で名前が定まる場合のみ含める
     レスポンス（エラー）: {"error": string}
 
 プロセスのライフサイクル:
@@ -121,7 +122,13 @@ def main():
                 response = json.dumps({'error': 'no valid moves'})
             else:
                 # 最善手の座標を JSON で返す
-                response = json.dumps({'row': move[0], 'col': move[1]})
+                result = {'row': move[0], 'col': move[1]}
+                # 定石を使わない難易度では、偶然定石の形になっても名前を出さない
+                if depth >= _MIN_OPENING_BOOK_DEPTH:
+                    name = opening_book.name_for(board, player, move)
+                    if name is not None:
+                        result['opening'] = name
+                response = json.dumps(result)
 
         except BaseException as e:  # 予期せぬ例外もプロセスを継続させ C# 側へ JSON でエラー通知するため意図的に broad except。
             # Rust バックエンド（othello_ai_rust）の panic は pyo3_runtime.PanicException

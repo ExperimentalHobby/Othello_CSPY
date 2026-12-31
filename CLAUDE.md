@@ -54,6 +54,7 @@ dotnet run --project src/Othello.Console/Othello.Console.csproj
 ```json
 {"row": 2, "col": 3}
 ```
+- `opening`: 着手後の局面の定石名（省略可）。`depth` が 5 以上で名前が 1 つに定まる場合のみ含まれる
 
 Python プロセスのライフサイクル: `StartNewGame()` で起動 → `EndGame()` / `GameViewModel.Dispose()`（ウィンドウ閉鎖時）で停止。
 

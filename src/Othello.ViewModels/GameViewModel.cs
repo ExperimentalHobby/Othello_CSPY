@@ -178,6 +178,20 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		private set => SetProperty(ref _aiEngineLabel, value);
 	}
 
+	private string _openingName = "";
+	/// <summary>CPU が直近に打った定石の名前。まだなければ空文字。</summary>
+	public string OpeningName
+	{
+		get => _openingName;
+		private set
+		{
+			if (SetProperty(ref _openingName, value)) OnPropertyChanged(nameof(OpeningDisplay));
+		}
+	}
+
+	/// <summary>ステータスバーに表示する定石の文言。定石名がなければ空文字。</summary>
+	public string OpeningDisplay => OpeningName.Length == 0 ? "" : $"定石: {OpeningName}";
+
 	public int BlackScore { get => _blackScore; set => SetProperty(ref _blackScore, value); }
 	public int WhiteScore { get => _whiteScore; set => SetProperty(ref _whiteScore, value); }
 	public string CurrentPlayerDisplay { get => _currentPlayerDisplay; set => SetProperty(ref _currentPlayerDisplay, value); }
@@ -323,6 +337,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		_kifuMoves.Clear();
 		_kifuMoveEntryCounts.Clear();
 		_lastMovePosition = null;
+		OpeningName = "";
 		LastKifuRecord = null;
 		ScoreHistory.Clear();
 		RecordCurrentScore();
@@ -825,6 +840,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 			}
 
 			RecordMove(aiColor, bestMove);
+			ShowOpeningName(ai);
 			RecordCurrentScore();
 			AfterMoveApplied(moveResult, ct);
 			UpdateScoreBoardState();
@@ -908,6 +924,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 				}
 
 				RecordMove(currentColor, bestMove);
+				ShowOpeningName(aiRef);
 				RecordCurrentScore();
 				AfterMoveApplied(moveResult, ct);
 				UpdateScoreBoardState();
@@ -948,6 +965,16 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 	}
 
 	/// <summary>
+	/// <paramref name="ai"/> が直前に打った手に定石名があれば表示する。
+	/// 定石を外れた後も、どの定石から進んだかが分かるように前の名前は残す。
+	/// </summary>
+	private void ShowOpeningName(IAIStrategy ai)
+	{
+		if (ai.LastOpeningName is { } name)
+			OpeningName = name;
+	}
+
+	/// <summary>
 	/// 直前のターン遷移で強制パスが発生していたら、その旨をステータスに表示する。
 	/// </summary>
 	private void NotifyIfPassed()
@@ -965,6 +992,9 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 	{
 		if (!_engine.Undo())
 			return;
+
+		// 巻き戻した盤面には当てはまらないため消す
+		OpeningName = "";
 
 		var undoCount = 1;
 		if (_engine.GameState.IsGameInProgress() && _engine.CurrentPlayer == AiColor && _engine.Undo())
