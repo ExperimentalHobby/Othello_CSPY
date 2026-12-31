@@ -128,8 +128,59 @@ def build_book(lines):
     return book
 
 
+def build_names(lines):
+    """
+    定石手順のリストから、局面 -> (そこで手順が終わる定石名, そこを通る定石名) の辞書を構築する。
+
+    局面のキーは着手後の盤面。build_book と同じ 4 つの対称変換を登録する。
+    手順の合法性は build_book で検証するため、ここでは検証しない。
+
+    Args:
+        lines (list[dict]): {"name": str, "moves": list[str]} のリスト
+
+    Returns:
+        dict[tuple, tuple[list[str], list[str]]]: 盤面キー -> (終わる定石名, 通る定石名)
+    """
+    names = {}
+    for line in lines:
+        for transform in _SYMMETRY_TRANSFORMS:
+            board = _initial_board()
+            player = BLACK
+            for index, notation in enumerate(line["moves"]):
+                r, c = transform(*_notation_to_rc(notation))
+                board = make_move(board, r, c, player)
+                player = opponent(player)
+                ending, passing = names.setdefault(_board_key(board), ([], []))
+                if line["name"] not in passing:
+                    passing.append(line["name"])
+                if index == len(line["moves"]) - 1 and line["name"] not in ending:
+                    ending.append(line["name"])
+    return names
+
+
 # モジュール読み込み時に定石データを検証済み辞書として構築する
 _BOOK = build_book(OPENING_LINES)
+_NAMES = build_names(OPENING_LINES)
+
+
+def name_for(board, player, move):
+    """
+    board で player が move を打った後の局面の定石名を返す。
+
+    Args:
+        board (list[list[int]]): 着手前の盤面
+        player (int): 着手するプレイヤーの色
+        move (tuple[int, int]): 合法な着手 (row, col)
+
+    Returns:
+        str | None: その局面で手順が終わる定石、なければ唯一通る定石の名前。定まらなければ None
+    """
+    after = make_move(board, move[0], move[1], player)
+    ending, passing = _NAMES.get(_board_key(after), ([], []))
+    if ending:
+        return ending[0]
+    # 序盤は複数の定石が同じ手順を通るため、1 つに絞れるまで名前を出さない
+    return passing[0] if len(passing) == 1 else None
 
 
 def lookup(board, player, rng=random):

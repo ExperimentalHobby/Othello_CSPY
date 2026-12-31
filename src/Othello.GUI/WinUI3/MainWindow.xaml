@@ -471,9 +471,11 @@
         </Grid>
 
         <!-- ステータスバー -->
-        <Border Grid.Row="2" Background="#1a3010" Height="40">
+        <Grid Grid.Row="2" Background="#1a3010" Height="40">
             <TextBlock AutomationProperties.AutomationId="StatusMessageText" Text="{Binding StatusMessage}" Foreground="White"
                        FontSize="12" VerticalAlignment="Center" Margin="10,0"/>
-        </Border>
+            <TextBlock AutomationProperties.AutomationId="OpeningNameText" Text="{Binding OpeningDisplay}" Foreground="White"
+                       FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0"/>
+        </Grid>
     </Grid>
 </Window>

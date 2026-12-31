@@ -461,6 +461,8 @@
         <Grid Grid.Row="2" Background="{StaticResource MenuDarkGreenBrush}" Height="40">
             <TextBlock AutomationProperties.AutomationId="StatusMessageText" Text="{Binding StatusMessage}" Foreground="{StaticResource WhiteTextBrush}"
                        FontSize="12" VerticalAlignment="Center" Margin="10,0"/>
+            <TextBlock AutomationProperties.AutomationId="OpeningNameText" Text="{Binding OpeningDisplay}" Foreground="{StaticResource WhiteTextBrush}"
+                       FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0"/>
         </Grid>
     </Grid>
 </Window>

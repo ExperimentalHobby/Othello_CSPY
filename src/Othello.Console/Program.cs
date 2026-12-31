@@ -79,7 +79,8 @@ while (engine.GameState.IsGameInProgress())
 			Console.Error.WriteLine("ゲームを終了します。");
 			return;
 		}
-		Console.WriteLine($" → {bestMove.ToNotation()}");
+		string opening = ai.LastOpeningName is { } name ? $"（定石: {name}）" : "";
+		Console.WriteLine($" → {bestMove.ToNotation()}{opening}");
 		var aiMoveResult = engine.MakeMove(bestMove);
 		if (!aiMoveResult.IsSuccess)
 		{

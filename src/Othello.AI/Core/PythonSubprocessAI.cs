@@ -62,6 +62,9 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 	/// </summary>
 	public string EngineName { get; private set; }
 
+	/// <inheritdoc/>
+	public string? LastOpeningName { get; private set; }
+
 	/// <summary>
 	/// 指定した難易度とスクリプトパスで Python AI プロセスを起動する。
 	/// </summary>
@@ -234,6 +237,9 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 
 		int row = doc.RootElement.GetProperty("row").GetInt32();
 		int col = doc.RootElement.GetProperty("col").GetInt32();
+		LastOpeningName = doc.RootElement.TryGetProperty("opening", out var openingProp)
+			? openingProp.GetString()
+			: null;
 		return new Position(row, col);
 	}
 

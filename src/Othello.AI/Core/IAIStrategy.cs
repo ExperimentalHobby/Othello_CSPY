@@ -17,6 +17,9 @@ public interface IAIStrategy
 	/// <returns>AI が選択した着手先の Position</returns>
 	Position GetBestMove(Board board, PlayerColor playerColor);
 
+	/// <summary>直前に <see cref="GetBestMove"/> が返した手の定石名。定石名がなければ null。</summary>
+	string? LastOpeningName => null;
+
 	/// <summary>この AI インスタンスの難易度レベル</summary>
 	DifficultyLevel Difficulty { get; }
 
