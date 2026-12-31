@@ -38,6 +38,9 @@ public class AlphaBetaAI : IAIStrategy
 
 	private readonly int _maxTranspositionTableEntries;
 
+	/// <summary>近い手から選ぶ乱数。null の場合は常に最善手を返す。</summary>
+	private readonly Random? _random;
+
 	public DifficultyLevel Difficulty { get; }
 	public string EngineName => "AI: C#";
 
@@ -48,6 +51,18 @@ public class AlphaBetaAI : IAIStrategy
 	public AlphaBetaAI(DifficultyLevel difficulty = DifficultyLevel.Medium)
 		: this(difficulty, DefaultMaxTranspositionTableEntries)
 	{
+	}
+
+	/// <summary>
+	/// 低〜中難易度で、評価値が近い手から <paramref name="random"/> で選ぶ AI を初期化する（Issue #268）。
+	/// 対局相手の CPU 用。ヒント表示のように同じ局面で同じ手を返したい場合は使わない。
+	/// </summary>
+	/// <param name="difficulty">探索深さ・時間制限を決定する難易度。</param>
+	/// <param name="random">候補を選ぶ乱数生成器。</param>
+	public AlphaBetaAI(DifficultyLevel difficulty, Random random)
+		: this(difficulty, DefaultMaxTranspositionTableEntries)
+	{
+		_random = random;
 	}
 
 	/// <summary>テスト専用: TT のエントリ数上限を上書きできるコンストラクタ（Issue #164）。</summary>
@@ -231,8 +246,60 @@ public class AlphaBetaAI : IAIStrategy
 		return bestMove;
 	}
 
-	private Position GetBestMoveFixedDepth(Board board, PlayerColor playerColor) =>
-		GetBestMoveAtDepth(board, playerColor, Difficulty.GetSearchDepth());
+	private Position GetBestMoveFixedDepth(Board board, PlayerColor playerColor)
+	{
+		int depth = Difficulty.GetSearchDepth();
+		if (_random is null || Difficulty.GetRandomMargin() is not { } margin)
+			return GetBestMoveAtDepth(board, playerColor, depth);
+
+		var candidates = GetCandidateMoves(board, playerColor, depth, margin);
+		if (candidates.Count == 0)
+			throw new InvalidOperationException("有効な移動がありません");
+
+		// ゲームの展開を散らすための選択で、暗号用途ではないため弱い乱数を許容する
+#pragma warning disable SCS0005
+		return candidates[_random.Next(candidates.Count)];
+#pragma warning restore SCS0005
+	}
+
+	/// <summary>テスト専用: 任意の深さと閾値で候補一覧を求める（Issue #268）。</summary>
+	internal List<Position> GetCandidateMovesForTest(Board board, PlayerColor playerColor, int depth, int margin) =>
+		GetCandidateMoves(board, playerColor, depth, margin);
+
+	/// <summary>
+	/// 評価値が「最善 − margin」以上の手を位置重み順にすべて返す（Python の get_candidate_moves と同一）。
+	/// </summary>
+	private List<Position> GetCandidateMoves(Board board, PlayerColor playerColor, int depth, int margin)
+	{
+		var validMoves = OthelloRules.GetValidMoves(board, playerColor);
+
+		if (validMoves.Count <= 1)
+			return validMoves.ToList();
+
+		_transpositionTable = new Dictionary<(ulong, bool), TTEntry>(capacity: 1 << 16);
+		var rootHash = ComputeBoardHash(board);
+
+		var scored = new List<(Position Move, int Score)>();
+		var bestScore = int.MinValue;
+		var alpha = int.MinValue;
+
+		foreach (var move in SortMovesByHeuristic(validMoves))
+		{
+			var newBoard = board.Clone();
+			OthelloRules.TryMakeMove(newBoard, move, playerColor, out var flipped);
+			var newHash = ComputeChildHash(rootHash, move, playerColor, flipped);
+
+			var score = AlphaBeta(newBoard, depth - 1, alpha, int.MaxValue, false,
+				playerColor.Opponent(), playerColor, boardHash: newHash);
+
+			scored.Add((move, score));
+			bestScore = Math.Max(bestScore, score);
+			// 候補になりうる手の評価値が正確な値になるよう、margin の分だけ窓を広げる
+			alpha = bestScore - margin - 1;
+		}
+
+		return scored.Where(s => s.Score >= bestScore - margin).Select(s => s.Move).ToList();
+	}
 
 	/// <summary>
 	/// テスト専用: DifficultyLevel を介さず、任意の探索深さで最善手を求める（Issue #162）。

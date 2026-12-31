@@ -193,6 +193,48 @@ class AlphaBetaAI:
 
         return best_move
 
+    def get_candidate_moves(self, board, player, depth, margin):
+        """
+        評価値が「最善 − margin」以上の手を、位置重み順にすべて返す（Issue #268）。
+        この中から 1 手を選ぶのは呼び出し側で、探索自体は決定的なまま（parity を保つ）。
+
+        Args:
+            board (list[list[int]]): 現在の盤面
+            player (int): AI が担当するプレイヤーの色
+            depth (int): アルファベータ探索の最大深さ
+            margin (int): 最善手との評価値の差をどこまで許すか（0 以上）
+
+        Returns:
+            list[tuple[int, int]]: 候補手。有効手がない場合は空リスト
+
+        Raises:
+            ValueError: board に不正なセル値が含まれる場合
+        """
+        _validate_board(board)
+        moves = get_valid_moves(board, player)
+        if len(moves) <= 1:
+            return moves
+
+        moves.sort(key=lambda m: WEIGHTS[m[0]][m[1]], reverse=True)
+
+        scored = []
+        best_score = float('-inf')
+        alpha = float('-inf')
+        tt = {}
+        root_hash = _zobrist_hash(board)
+
+        for move in moves:
+            new_board, flipped = make_move_with_flips(board, move[0], move[1], player)
+            new_hash = _zobrist_diff(root_hash, move, player, flipped)
+            score = self._alpha_beta(new_board, depth - 1, alpha, float('inf'), False, player, tt, new_hash)
+            scored.append((move, score))
+            best_score = max(best_score, score)
+            # 候補になりうる手の評価値が上限値でなく正確な値になるよう、margin の分だけ窓を広げる。
+            # 評価値は整数のため、さらに 1 引けば「ちょうど margin 差」の手も正確に求まる
+            alpha = best_score - margin - 1
+
+        return [move for move, score in scored if score >= best_score - margin]
+
     def get_best_move_timed(self, board, player, max_depth, time_ms):
         """
         反復深化探索（Iterative Deepening）で最善手を返す。

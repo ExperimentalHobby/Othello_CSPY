@@ -43,11 +43,12 @@ dotnet run --project src/Othello.Console/Othello.Console.csproj
 
 **C# → Python（stdin 1行 JSON）**
 ```json
-{"board": [[int,...×8],...×8], "player": 1, "depth": 5, "time_ms": null}
+{"board": [[int,...×8],...×8], "player": 1, "depth": 5, "time_ms": null, "random_margin": 10}
 ```
 - `player`: 1=黒, 2=白（AI が担当する色）
 - `depth`: 探索深さ（Beginner:1, Easy:2, Medium:5, Hard:10, Expert:12）
 - `time_ms`: 反復深化の制限時間（ms）。Hard=8000、Expert=15000、それ以外（Beginner/Easy/Medium）は null（固定深さ探索）
+- `random_margin`: 最善手との評価値の差がこの値以内の手からランダムに選ぶ。Beginner/Easy/Medium=10、Hard/Expert=null（常に最善手）。定石にヒットした場合は定石が優先
 
 **Python → C#（stdout 1行 JSON）**
 ```json
@@ -183,6 +184,10 @@ Python プロセスのライフサイクル: `StartNewGame()` で起動 → `End
 - `evaluate_final(board, player, depth=0)`: 勝利 `10000+石差×100+depth`・敗北 `-10000+石差×100-depth`（石差は負）・引き分け `0`。石差を優先し、石差が同じなら残り探索深さで比べて早い勝ちを選好・負けを先送り
 - `AlphaBetaAI.get_best_move_timed(board, player, depth, time_ms)`: 反復深化（深さ 1〜depth を時間制限内で繰り返す）。`time_ms` が `null` のときは `get_best_move` を使用
 - `PlayerColor` の int 値（`Empty=0, Black=1, White=2`）は Python JSON の `"player"` フィールドと直接対応しており変更不可
+
+### 着手のばらつき（Issue #268）
+- 探索は `get_candidate_moves`（3 実装で一致させる）が候補一覧を返すまで決定的で、乱数で 1 手を選ぶのは呼び出し側（`ai.py` / C# `AlphaBetaAI`）
+- C# `AlphaBetaAI` は乱数を渡した場合のみばらつく。ヒント表示は渡さない
 
 ### テスト
 - `Othello.Core.csproj` に `InternalsVisibleTo("Othello.Tests")` を設定済み。`GameEngine.LoadStateForTest(board, player)` で任意の境界局面を再現できる

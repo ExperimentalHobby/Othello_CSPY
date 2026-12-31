@@ -32,7 +32,7 @@ GameViewModel
 | ファイル | 役割 |
 |---------|------|
 | `IAIStrategy.cs` | AI バックエンドの共通インターフェース（`GetBestMove` / `EngineName`） |
-| `DifficultyLevel.cs` | 難易度列挙型と拡張メソッド（`GetSearchDepth` / `GetTimeLimitMs`） |
+| `DifficultyLevel.cs` | 難易度列挙型と拡張メソッド（`GetSearchDepth` / `GetTimeLimitMs` / `GetRandomMargin`） |
 | `PythonSubprocessAI.cs` | Python サブプロセスを起動・管理し IPC 通信を担う実装 |
 | `AiScriptPaths.cs` | `ai.py` のパスを一元管理 |
 
@@ -49,7 +49,7 @@ C# ←─ stdout: {"backend": "rust"} ──────────────
   ↑ EngineName を確定（"AI: Rust" / "AI: Python"）
 
 [1 手ごとに繰り返し]
-C# ─ stdin: {"board":..., "player":1, "depth":5, "time_ms":null} ──→ Python
+C# ─ stdin: {"board":..., "player":1, "depth":5, "time_ms":null, "random_margin":10} ──→ Python
 C# ←─ stdout: {"row":2, "col":3} ───────────────────────────────── Python
 
 [終局・新規ゲーム]
@@ -57,6 +57,7 @@ C# ─ stdin を閉じる ──────────────────
 ```
 
 - `time_ms` は Hard 難易度時のみ `8000`（ms）が付加され、Python/Rust 側で反復深化探索を使用します。それ以外は `null`（固定深さ探索）です。
+- `random_margin` は Beginner/Easy/Medium で `10` が付加され、評価値が近い手の中からランダムに選びます。Hard/Expert は `null`（探索の最善手）です。ただし `ai.py` は Medium 以上で定石に一致すると、探索せず定石の候補から選ぶため、この説明が当てはまるのは定石に一致しない場合だけです（C# フォールバック AI は定石を持ちません）。
 - C# フォールバック AI（`AlphaBetaAI`）も Hard では同じ 8 秒制限の反復深化を使用します。
 
 ---

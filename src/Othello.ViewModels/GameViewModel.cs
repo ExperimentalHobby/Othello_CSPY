@@ -521,7 +521,7 @@ public partial class GameViewModel : ViewModelBase, IDisposable
 		catch (Exception ex)
 		{
 			Debug.WriteLine($"Python AI 起動失敗（C# AI で代替）: {ex.Message}");
-			return new AlphaBetaAI(difficulty);
+			return new AlphaBetaAI(difficulty, Random.Shared);
 		}
 	}
 

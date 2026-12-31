@@ -172,6 +172,22 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 			return RequestBestMove(board, playerColor);
 	}
 
+	/// <summary>
+	/// 盤面・手番と、難易度から決まる探索条件を要求 JSON にシリアライズする。
+	/// </summary>
+	internal static string BuildRequestJson(DifficultyLevel difficulty, Board board, PlayerColor playerColor)
+	{
+		var request = new
+		{
+			board = SerializeBoard(board),
+			player = (int)playerColor,                    // 1=黒, 2=白
+			depth = difficulty.GetSearchDepth(),          // 難易度に応じた探索深さ
+			time_ms = difficulty.GetTimeLimitMs(),        // Hard/Expert のみ反復深化の時間制限
+			random_margin = difficulty.GetRandomMargin()  // 低〜中難易度のみ近い手からランダムに選ぶ
+		};
+		return JsonSerializer.Serialize(request);
+	}
+
 	/// <summary>1 件分の要求を送信し、応答を受け取る。<see cref="_requestGate"/> を保持して呼ぶ。</summary>
 	private Position RequestBestMove(Board board, PlayerColor playerColor)
 	{
@@ -185,17 +201,7 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 			throw new InvalidOperationException(ReadProcessError("Python プロセスが予期せず終了しました"));
 		}
 
-		// 盤面・手番・探索深さを JSON にシリアライズして送信する
-		// time_ms: Hard 難易度のみ反復深化用の時間制限を付加する。null の場合は固定深さ探索
-		var request = new
-		{
-			board = SerializeBoard(board),
-			player = (int)playerColor,              // 1=黒, 2=白
-			depth = Difficulty.GetSearchDepth(),   // 難易度に応じた探索深さ
-			time_ms = Difficulty.GetTimeLimitMs()    // Hard=8000, Easy/Normal=null
-		};
-
-		string json = JsonSerializer.Serialize(request);
+		string json = BuildRequestJson(Difficulty, board, playerColor);
 		try
 		{
 			_process.StandardInput.WriteLine(json);   // 改行を区切り記号として使用

@@ -44,6 +44,25 @@ if _rust is not None:
             """
             return _rust.get_best_move(board, player, depth)
 
+        def get_candidate_moves(self, board, player, depth, margin):
+            """
+            評価値が「最善 − margin」以上の手を返す。Rust 実装に委譲する。
+
+            Args:
+                board (list[list[int]]): 現在の盤面（8×8、0=Empty, 1=Black, 2=White）
+                player (int): AI が担当するプレイヤーの色（1=Black, 2=White）
+                depth (int): アルファベータ探索の最大深さ
+                margin (int): 最善手との評価値の差をどこまで許すか
+
+            Returns:
+                list[tuple[int, int]]: 候補手。有効手がない場合は空リスト
+            """
+            # ビルドし直す前の古い拡張には関数がない。候補を使うのは浅い探索だけなので純 Python で代替する
+            if not hasattr(_rust, "get_candidate_moves"):
+                import alpha_beta_py
+                return alpha_beta_py.AlphaBetaAI().get_candidate_moves(board, player, depth, margin)
+            return _rust.get_candidate_moves(board, player, depth, margin)
+
         def get_best_move_timed(self, board, player, max_depth, time_ms):
             """
             反復深化探索（Iterative Deepening）で最善手を返す。

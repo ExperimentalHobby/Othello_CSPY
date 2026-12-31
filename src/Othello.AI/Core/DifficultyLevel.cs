@@ -53,6 +53,16 @@ public static class DifficultyLevelExtensions
 	};
 
 	/// <summary>
+	/// 最善手との評価値の差がこの値以内の手からランダムに選ぶ閾値を返す。
+	/// Hard/Expert は常に最善手を指すため null。Python IPC の random_margin フィールドに対応する。
+	/// </summary>
+	public static int? GetRandomMargin(this DifficultyLevel difficulty) => difficulty switch
+	{
+		DifficultyLevel.Beginner or DifficultyLevel.Easy or DifficultyLevel.Medium => 10,
+		_ => null
+	};
+
+	/// <summary>
 	/// 難易度を日本語の表示文字列に変換する。
 	/// </summary>
 	/// <param name="difficulty">変換対象の難易度</param>

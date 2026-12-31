@@ -89,6 +89,22 @@ class RustPythonParityTests(unittest.TestCase):
                     py_move, rust_move,
                     msg=f"不一致: depth={depth} player={player} board={board}")
 
+    def test_same_candidate_moves_across_positions(self):
+        """
+        評価値が近い手の候補一覧が、Rust と純 Python で一致することを確認する（Issue #268）。
+        パス条件: 全 (局面 × depth × margin) で候補の内容と順序が一致すること。
+        """
+        py = alpha_beta_py.AlphaBetaAI()
+
+        for board, player in self._positions(count=40):
+            for depth in (1, 2, 5):
+                for margin in (0, 10, 30):
+                    rust = othello_ai_rust.get_candidate_moves(board, player, depth, margin)
+                    self.assertEqual(
+                        py.get_candidate_moves(board, player, depth, margin),
+                        [tuple(m) for m in rust],
+                        msg=f"不一致: depth={depth} margin={margin} player={player} board={board}")
+
     def test_same_timed_move_across_positions(self):
         """
         時間制限付き反復深化（get_best_move_timed）で Rust と純 Python が同じ手を返すことを確認する。
