@@ -14,12 +14,23 @@ public static class OthelloSettingsManager
 		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
 	};
 
+	/// <summary>設定ファイルの場所を差し替える環境変数の名前（E2E テストが実データを書き換えないために使う）。</summary>
+	public const string FilePathVariableName = "OTHELLO_SETTINGS_PATH";
+
 	/// <summary>
-	/// デフォルトの設定ファイルパスを返す（%LOCALAPPDATA%\OthelloCspy\settings.json）。
+	/// デフォルトの設定ファイルパスを返す。環境変数 <see cref="FilePathVariableName"/> の指定がなければ
+	/// %LOCALAPPDATA%\OthelloCspy\settings.json。
 	/// </summary>
-	public static string DefaultFilePath { get; internal set; } = Path.Combine(
-		Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-		"OthelloCspy", "settings.json");
+	public static string DefaultFilePath { get; internal set; } =
+		ResolveDefaultFilePath(Environment.GetEnvironmentVariable(FilePathVariableName));
+
+	/// <summary>指定があればそのパス、なければ %LOCALAPPDATA% 配下の既定パスを返す。</summary>
+	internal static string ResolveDefaultFilePath(string? overridePath) =>
+		!string.IsNullOrWhiteSpace(overridePath)
+			? overridePath
+			: Path.Combine(
+				Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+				"OthelloCspy", "settings.json");
 
 	/// <summary>
 	/// 指定ファイルから設定を読み込む。
@@ -40,6 +51,15 @@ public static class OthelloSettingsManager
 				settings.TimeLimitSeconds = OthelloSettings.DefaultTimeLimitSeconds;
 			else if (settings.TimeLimitSeconds > OthelloSettings.MaxTimeLimitSeconds)
 				settings.TimeLimitSeconds = OthelloSettings.MaxTimeLimitSeconds;
+			const int maxDifficulty = OthelloSettings.MaxDifficultyIndex;
+			const int defaultDifficulty = OthelloSettings.DefaultDifficultyIndex;
+			settings.DifficultyIndex = InRangeOrDefault(settings.DifficultyIndex, maxDifficulty, defaultDifficulty);
+			settings.BlackDifficultyIndex = InRangeOrDefault(settings.BlackDifficultyIndex, maxDifficulty, defaultDifficulty);
+			settings.WhiteDifficultyIndex = InRangeOrDefault(settings.WhiteDifficultyIndex, maxDifficulty, defaultDifficulty);
+			settings.HumanColorIndex = InRangeOrDefault(settings.HumanColorIndex, max: 1, defaultValue: 0);
+			settings.GameModeIndex = InRangeOrDefault(settings.GameModeIndex, max: 1, defaultValue: 0);
+			settings.CpuVsCpuDelayIndex = InRangeOrDefault(settings.CpuVsCpuDelayIndex,
+				OthelloSettings.MaxCpuVsCpuDelayIndex, OthelloSettings.DefaultCpuVsCpuDelayIndex);
 			return settings;
 		}
 		catch
@@ -47,6 +67,10 @@ public static class OthelloSettingsManager
 			return new OthelloSettings();
 		}
 	}
+
+	/// <summary>番号が 0〜<paramref name="max"/> の外なら既定値を返す。</summary>
+	private static int InRangeOrDefault(int value, int max, int defaultValue) =>
+		value >= 0 && value <= max ? value : defaultValue;
 
 	/// <summary>
 	/// 設定を指定ファイルへ保存する。

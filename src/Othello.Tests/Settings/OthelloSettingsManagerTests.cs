@@ -208,4 +208,79 @@ public class OthelloSettingsManagerTests : IDisposable
 			if (File.Exists(tempPath)) File.Delete(tempPath);
 		}
 	}
+
+	/// <summary>
+	/// 対局の設定（難易度・色・ヒント・対戦モード・再生速度）が Save → Load で保たれることを確認する（Issue #271）。
+	/// パス条件: すべての項目が保存前と等しいこと。
+	/// </summary>
+	[Fact]
+	public void SaveAndLoad_GameOptions_RoundTrips()
+	{
+		OthelloSettingsManager.Save(new OthelloSettings
+		{
+			DifficultyIndex = 4,
+			HumanColorIndex = 1,
+			IsHintEnabled = true,
+			GameModeIndex = 1,
+			BlackDifficultyIndex = 0,
+			WhiteDifficultyIndex = 3,
+			CpuVsCpuDelayIndex = 3,
+		}, _tmpFile);
+
+		var loaded = OthelloSettingsManager.Load(_tmpFile);
+
+		Assert.Equal((4, 1, true, 1, 0, 3, 3),
+			(loaded.DifficultyIndex, loaded.HumanColorIndex, loaded.IsHintEnabled, loaded.GameModeIndex,
+				loaded.BlackDifficultyIndex, loaded.WhiteDifficultyIndex, loaded.CpuVsCpuDelayIndex));
+	}
+
+	/// <summary>
+	/// 対局の設定を持たない旧形式のファイルは、その項目を既定値として読み込むことを確認する。
+	/// パス条件: 難易度 2・色 0・ヒント OFF・モード 0・黒白の難易度 2・速度 1 であること。
+	/// </summary>
+	[Fact]
+	public void Load_WhenGameOptionsMissing_ReturnsDefaults()
+	{
+		File.WriteAllText(_tmpFile, "{ \"timeLimitSeconds\": 45 }");
+
+		var loaded = OthelloSettingsManager.Load(_tmpFile);
+
+		Assert.Equal((2, 0, false, 0, 2, 2, 1),
+			(loaded.DifficultyIndex, loaded.HumanColorIndex, loaded.IsHintEnabled, loaded.GameModeIndex,
+				loaded.BlackDifficultyIndex, loaded.WhiteDifficultyIndex, loaded.CpuVsCpuDelayIndex));
+	}
+
+	/// <summary>
+	/// 範囲外の値を持つファイルは、その項目を既定値に補正することを確認する。
+	/// パス条件: すべての番号が既定値になること。
+	/// </summary>
+	[Theory]
+	[InlineData(-1)]
+	[InlineData(99)]
+	public void Load_WhenIndexOutOfRange_ReturnsDefault(int value)
+	{
+		File.WriteAllText(_tmpFile, $"{{ \"difficultyIndex\": {value}, \"humanColorIndex\": {value}, \"gameModeIndex\": {value}, "
+			+ $"\"blackDifficultyIndex\": {value}, \"whiteDifficultyIndex\": {value}, \"cpuVsCpuDelayIndex\": {value} }}");
+
+		var loaded = OthelloSettingsManager.Load(_tmpFile);
+
+		Assert.Equal((2, 0, 0, 2, 2, 1),
+			(loaded.DifficultyIndex, loaded.HumanColorIndex, loaded.GameModeIndex,
+				loaded.BlackDifficultyIndex, loaded.WhiteDifficultyIndex, loaded.CpuVsCpuDelayIndex));
+	}
+
+	/// <summary>
+	/// 環境変数で設定ファイルの場所を指定すると、そのパスが既定になることを確認する（E2E テストの隔離用）。
+	/// パス条件: 指定ありなら指定値、未指定・空文字なら OthelloCspy 配下の settings.json。
+	/// </summary>
+	[Theory]
+	[InlineData("C:\\temp\\other.json", "other.json")]
+	[InlineData(null, "settings.json")]
+	[InlineData("", "settings.json")]
+	public void ResolveDefaultFilePath_UsesOverrideWhenSpecified(string? overridePath, string expectedFileName)
+	{
+		var path = OthelloSettingsManager.ResolveDefaultFilePath(overridePath);
+
+		Assert.EndsWith(expectedFileName, path);
+	}
 }

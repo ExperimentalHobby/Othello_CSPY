@@ -72,7 +72,7 @@ public partial class MainWindow : Window
 	{
 		// TextBox の値をバインディング更新してから設定を保存する
 		TimeLimitSecondsBox.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();
-		_vm.SaveTimeLimitSettings();
+		_vm.SaveSettings();
 	}
 
 	private void OnTimeLimitSecondsKeyDown(object sender, KeyEventArgs e)
@@ -80,7 +80,7 @@ public partial class MainWindow : Window
 		if (e.Key == Key.Enter)
 		{
 			TimeLimitSecondsBox.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();
-			_vm.SaveTimeLimitSettings();
+			_vm.SaveSettings();
 			e.Handled = true;
 		}
 	}

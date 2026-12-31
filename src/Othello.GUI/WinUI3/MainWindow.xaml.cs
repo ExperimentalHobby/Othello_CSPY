@@ -185,7 +185,7 @@ public sealed partial class MainWindow : Window
 	{
 		if (sender is TextBox tb)
 			ApplyTimeLimitFromTextBox(tb);
-		_viewModel.SaveTimeLimitSettings();
+		_viewModel.SaveSettings();
 	}
 
 	private void OnTimeLimitSecondsKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
@@ -193,7 +193,7 @@ public sealed partial class MainWindow : Window
 		if (e.Key == Windows.System.VirtualKey.Enter && sender is TextBox tb)
 		{
 			ApplyTimeLimitFromTextBox(tb);
-			_viewModel.SaveTimeLimitSettings();
+			_viewModel.SaveSettings();
 			e.Handled = true;
 		}
 	}
