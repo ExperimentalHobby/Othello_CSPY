@@ -7,6 +7,7 @@ using Technopro.Othello.Core.Rules;
 /// <summary>
 /// αβプルーニング + Zobrist トランスポジションテーブルによる C# 純粋実装 AI。
 /// Python が利用できない環境でのフォールバックとして使用する。
+/// 簡易版の位置づけのため、Python / Rust 版と同じ手を返すことは保証しない（Issue #314）。
 /// </summary>
 public class AlphaBetaAI : IAIStrategy
 {
@@ -267,7 +268,7 @@ public class AlphaBetaAI : IAIStrategy
 		GetCandidateMoves(board, playerColor, depth, margin);
 
 	/// <summary>
-	/// 評価値が「最善 − margin」以上の手を位置重み順にすべて返す（Python の get_candidate_moves と同一）。
+	/// 評価値が「最善 − margin」以上の手を位置重み順にすべて返す（Python の get_candidate_moves と同じ考え方）。
 	/// </summary>
 	private List<Position> GetCandidateMoves(Board board, PlayerColor playerColor, int depth, int margin)
 	{
@@ -303,7 +304,7 @@ public class AlphaBetaAI : IAIStrategy
 
 	/// <summary>
 	/// テスト専用: DifficultyLevel を介さず、任意の探索深さで最善手を求める（Issue #162）。
-	/// Python/Rust の golden データ（局面×任意深さ→期待着手）と直接照合するために使う。
+	/// 難易度の既定値より深い探索をテストするために使う。
 	/// </summary>
 	internal Position GetBestMoveAtDepthForTest(Board board, PlayerColor playerColor, int depth) =>
 		GetBestMoveAtDepth(board, playerColor, depth);

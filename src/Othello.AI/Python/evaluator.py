@@ -20,13 +20,12 @@ from board import BOARD_SIZE, count_valid_moves, opponent
 #
 # 以下の WEIGHTS、および evaluate() 内のフェーズ閾値（44/20）・係数
 # （20/10/25/5/10）・evaluate_final() の終局値（10000+石差×100+depth）は、
-# Rust（Othello.AI/Rust/src/lib.rs）・C#（Othello.AI/CSharp/Evaluator.cs）
-# の 3 実装に重複して存在する。
-# いずれか 1 箇所を変更する場合は、必ず 3 ファイルすべてを同時に更新すること。
+# Rust（Othello.AI/Rust/src/lib.rs）にも重複して存在する。
+# どちらかを変更する場合は、必ず両方を同時に更新すること。
 # 変更後は test_data/evaluator_golden.json を使った golden value テスト
-# （本ファイルの EvaluatorGoldenTests / lib.rs の evaluate_golden_* /
-# Othello.Tests の EvaluatorGoldenTests.cs）で 3 実装の評価値が
-# 一致することを確認する。
+# （test_othello.py の EvaluatorGoldenTests / lib.rs の evaluate_golden_*）で
+# 2 実装の評価値が一致することを確認する。
+# C# 版（Othello.AI/CSharp/Evaluator.cs）は簡易版のため一致を求めない（Issue #314）。
 # ============================================================================
 
 # 盤面の位置重みテーブル（8×8）
