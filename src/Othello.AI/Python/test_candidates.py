@@ -86,7 +86,7 @@ class CandidateMoveTests(unittest.TestCase):
                              ai.get_candidate_moves(board, player, 4, 0)[0])
 
     def test_matches_golden_data(self):
-        """パス条件: C# と共有する golden データの候補一覧と一致すること。"""
+        """パス条件: golden データの候補一覧と一致すること。"""
         ai = alpha_beta_py.AlphaBetaAI()
         path = Path(__file__).parent / "test_data" / "candidates_golden.json"
         records = json.loads(path.read_text(encoding="utf-8"))
