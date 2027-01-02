@@ -1,5 +1,6 @@
 namespace Technopro.Othello.Tests.Core.AI;
 
+using System.Diagnostics;
 using Technopro.Othello.Core.AI;
 using Technopro.Othello.Core.Models;
 using Technopro.Othello.Tests.Helpers;
@@ -27,6 +28,14 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 	{
 		var path = Path.Combine(Path.GetTempPath(), $"othello_ai_fixture_{Guid.NewGuid():N}.py");
 		File.WriteAllText(path, pythonCode);
+		_tempScripts.Add(path);
+		return path;
+	}
+
+	/// <summary>テスト終了時に削除する、PID 受け渡し用の一時ファイルのパスを返す。</summary>
+	private string TempPidFile()
+	{
+		var path = Path.Combine(Path.GetTempPath(), $"othello_ai_child_{Guid.NewGuid():N}.pid");
 		_tempScripts.Add(path);
 		return path;
 	}
@@ -269,5 +278,101 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 			() => ai.GetBestMove(TestBoardHelper.CreateInitialBoard(), PlayerColor.Black));
 
 		Assert.Contains("simulated python-side failure", ex.Message);
+	}
+
+	/// <summary>
+	/// 子プロセスを 1 つ起動して PID を <paramref name="pidFile"/> に書き出したあと、
+	/// <paramref name="body"/> を実行するスクリプトを書き出す。
+	/// </summary>
+	private string WriteChildSpawningScript(string pidFile, string body) => WriteFixtureScript(
+		$"""
+		import json, subprocess, sys, time
+		child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
+		    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		with open(r'{pidFile}', 'w') as f:
+		    f.write(str(child.pid))
+		{body}
+		""");
+
+	/// <summary>指定 PID のプロセスが一定時間内に終了するかを返す。残っていた場合は後始末として終了させる。</summary>
+	private static bool ExitsSoon(int pid)
+	{
+		Process process;
+		try { process = Process.GetProcessById(pid); }
+		catch (ArgumentException) { return true; }
+
+		using (process)
+		{
+			if (process.WaitForExit(5000)) return true;
+			process.Kill();
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// 応答タイムアウトで Python を終了するとき、その子プロセスも終了することを確認する（Issue #274）。
+	/// パス条件: TimeoutException の後、スクリプトが起動した子プロセスが終了していること。
+	/// </summary>
+	[Fact]
+	public void GetBestMove_Timeout_KillsDescendantProcesses()
+	{
+		if (!File.Exists(AiPyPath)) return;
+
+		var pidFile = TempPidFile();
+		var scriptPath = WriteChildSpawningScript(pidFile,
+			"""
+			print(json.dumps({"backend": "python"}), flush=True)
+			time.sleep(60)
+			""");
+		using var ai = new PythonSubprocessAI(DifficultyLevel.Easy, scriptPath, responseTimeoutMsOverride: 1000);
+
+		Assert.Throws<TimeoutException>(
+			() => ai.GetBestMove(TestBoardHelper.CreateInitialBoard(), PlayerColor.Black));
+
+		Assert.True(ExitsSoon(int.Parse(File.ReadAllText(pidFile))));
+	}
+
+	/// <summary>
+	/// Dispose で Python を終了するとき、その子プロセスも終了することを確認する（Issue #274）。
+	/// パス条件: Dispose の後、スクリプトが起動した子プロセスが終了していること。
+	/// </summary>
+	[Fact]
+	public void Dispose_KillsDescendantProcesses()
+	{
+		if (!File.Exists(AiPyPath)) return;
+
+		var pidFile = TempPidFile();
+		var scriptPath = WriteChildSpawningScript(pidFile,
+			"""
+			print(json.dumps({"backend": "python"}), flush=True)
+			time.sleep(60)
+			""");
+		var ai = new PythonSubprocessAI(DifficultyLevel.Easy, scriptPath);
+
+		ai.Dispose();
+
+		Assert.True(ExitsSoon(int.Parse(File.ReadAllText(pidFile))));
+	}
+
+	/// <summary>
+	/// 起動直後の応答が壊れていて起動に失敗したとき、子プロセスも終了することを確認する（Issue #274）。
+	/// パス条件: JsonException の後、スクリプトが起動した子プロセスが終了していること。
+	/// </summary>
+	[Fact]
+	public void Constructor_InvalidHandshake_KillsDescendantProcesses()
+	{
+		if (!File.Exists(AiPyPath)) return;
+
+		var pidFile = TempPidFile();
+		var scriptPath = WriteChildSpawningScript(pidFile,
+			"""
+			print("not valid json {{{", flush=True)
+			time.sleep(60)
+			""");
+
+		Assert.ThrowsAny<System.Text.Json.JsonException>(
+			() => new PythonSubprocessAI(DifficultyLevel.Easy, scriptPath));
+
+		Assert.True(ExitsSoon(int.Parse(File.ReadAllText(pidFile))));
 	}
 }

@@ -152,7 +152,7 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 		}
 		catch
 		{
-			try { _process.Kill(); } catch { /* Kill 失敗は無視 */ }
+			try { _process.Kill(entireProcessTree: true); } catch { /* Kill 失敗は無視 */ }
 			_process.Dispose();
 			_process = null!;
 			throw;
@@ -271,7 +271,7 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 		if (!completed)
 		{
 			// タイムアウト: Python プロセスを強制終了する
-			try { if (!_process.HasExited) _process.Kill(); } catch { }
+			try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); } catch { }
 			// Kill 後も readTask 自体は待機を続けており、いずれ完了/失敗するがここでは
 			// 観測しない。放置すると失敗時に UnobservedTaskException となりうるため、
 			// 結果を破棄する継続を付けて明示的に観測しておく。
@@ -383,7 +383,7 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 
 				if (!exited)
 				{
-					try { probe.Kill(); } catch { }
+					try { probe.Kill(entireProcessTree: true); } catch { }
 					continue;
 				}
 
@@ -453,8 +453,9 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 		// stdin を閉じることで Python の for line in sys.stdin ループを終了させる
 		try { _process.StandardInput.Close(); } catch { }
 
-		// プロセスがまだ生きている場合は強制終了する
-		try { if (!_process.HasExited) _process.Kill(); } catch { }
+		// プロセスがまだ生きている場合は、子プロセスも含めて強制終了する
+		// （起動の仕方によっては実体の Python が子になり、親だけ終了すると残るため）
+		try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); } catch { }
 
 		_process.Dispose();
 	}
