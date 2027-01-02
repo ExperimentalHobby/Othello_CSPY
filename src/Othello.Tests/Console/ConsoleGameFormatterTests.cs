@@ -166,4 +166,34 @@ public class ConsoleGameFormatterTests
 	{
 		Assert.Equal("AI の勝利!", ConsoleGameFormatter.FormatResultMessage(PlayerColor.White, PlayerColor.Black));
 	}
+
+	// ---------- FormatInputPrompt ----------
+
+	/// <summary>
+	/// 手の入力プロンプトに、undo と help の案内が含まれることを確認する（Issue #275）。
+	/// パス条件: 手番の色と "d4"・"undo"・"help" を含む 1 行の文言が返ること。
+	/// </summary>
+	[Fact]
+	public void FormatInputPrompt_MentionsUndoAndHelp()
+	{
+		var prompt = ConsoleGameFormatter.FormatInputPrompt(PlayerColor.Black);
+
+		Assert.Equal("あなたの手（黒、例: d4 / undo で 1 手戻す / help）: ", prompt);
+	}
+
+	/// <summary>
+	/// help の説明に、すべての入力方法が含まれることを確認する（Issue #275）。
+	/// パス条件: "d4"・"3 4"・"undo"・"help" の説明行が、全文一致でそれぞれ含まれること。
+	/// </summary>
+	[Theory]
+	[InlineData("  d4    列（a〜h）と行（1〜8）")]
+	[InlineData("  3 4   行と列の番号（0〜7）")]
+	[InlineData("  undo  1 手戻す")]
+	[InlineData("  help  この説明を表示")]
+	public void FormatHelp_DescribesEveryInput(string expectedLine)
+	{
+		var help = ConsoleGameFormatter.FormatHelp();
+
+		Assert.Contains(expectedLine, help.Split(Environment.NewLine));
+	}
 }

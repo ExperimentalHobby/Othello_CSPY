@@ -90,6 +90,26 @@ internal static class ConsoleGameFormatter
 			: null;
 
 	/// <summary>
+	/// 手の入力を促すプロンプトを生成する。
+	/// </summary>
+	/// <param name="turnColor">手番の色</param>
+	/// <returns>入力例と、undo・help の案内を含む 1 行の文言</returns>
+	public static string FormatInputPrompt(PlayerColor turnColor) =>
+		// undo はプロンプトに出さないと存在に気づけない
+		$"あなたの手（{turnColor.ToDisplayString()}、例: d4 / undo で 1 手戻す / help）: ";
+
+	/// <summary>
+	/// help コマンドで表示する入力方法の説明を生成する。
+	/// </summary>
+	/// <returns>複数行の説明（末尾の改行はなし）</returns>
+	public static string FormatHelp() => string.Join(Environment.NewLine,
+		"入力方法:",
+		"  d4    列（a〜h）と行（1〜8）",
+		"  3 4   行と列の番号（0〜7）",
+		"  undo  1 手戻す",
+		"  help  この説明を表示");
+
+	/// <summary>
 	/// 終局時の勝敗表示文言を生成する。
 	/// </summary>
 	/// <param name="winner">勝者の色（引き分けの場合は null）</param>
