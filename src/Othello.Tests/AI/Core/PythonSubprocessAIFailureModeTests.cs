@@ -383,7 +383,8 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 		var wrapper = Path.Combine(Path.GetTempPath(),
 			$"othello_python_wrapper_{Guid.NewGuid():N}" + (OperatingSystem.IsWindows() ? ".cmd" : ".sh"));
 		File.WriteAllText(wrapper, OperatingSystem.IsWindows()
-			? $"@{windowsLine}\r\n"
+			// cmd.exe は現在のコードページで読むため、UTF-8 で書いたパスが化けないように切り替える
+			? $"@chcp 65001 >nul\r\n@{windowsLine}\r\n"
 			: $"#!/bin/sh\n{unixLine}\n");
 		_tempScripts.Add(wrapper);
 		if (!OperatingSystem.IsWindows())
@@ -410,6 +411,34 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 
 		Assert.NotEqual(wrapper, resolved);
 		Assert.True(File.Exists(resolved));
+	}
+
+	/// <summary>
+	/// テスト用ラッパーが、非 ASCII を含むパスを扱えることを確認する（Issue #274）。
+	/// パス条件: ラッパーが日本語名のフォルダのスクリプトを呼び、そのスクリプトが出力したパスが戻ること。
+	/// </summary>
+	[Fact]
+	public void ResolveInterpreter_WrapperWithNonAsciiPath_RunsTarget()
+	{
+		// コードページの問題は cmd.exe 固有
+		if (!OperatingSystem.IsWindows()) return;
+
+		var directory = Directory.CreateTempSubdirectory("othello_日本語_");
+		try
+		{
+			var expected = Environment.ProcessPath!;
+			var target = Path.Combine(directory.FullName, "target.cmd");
+			File.WriteAllText(target, $"@echo {expected}\r\n");
+			var wrapper = WriteWrapper($"\"{target}\"", "");
+
+			var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
+
+			Assert.Equal(expected, resolved);
+		}
+		finally
+		{
+			directory.Delete(recursive: true);
+		}
 	}
 
 	/// <summary>
