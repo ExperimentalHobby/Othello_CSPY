@@ -345,7 +345,7 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 	/// </summary>
 	/// <returns>使用可能な Python 3.x 実行ファイルのフルパス（PATH 上の絶対パスに解決済み）</returns>
 	/// <exception cref="InvalidOperationException">Python 3.x が見つからない場合</exception>
-	private static string FindPythonExecutable()
+	internal static string FindPythonExecutable()
 	{
 		// Windows では py（Windows Python Launcher）が最も確実
 		string[] candidates = OperatingSystem.IsWindows()
@@ -405,16 +405,21 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 			using var probe = Process.Start(probeInfo);
 			if (probe == null) return null;
 
+			// 同期 ReadToEnd は出力が閉じるまで戻らず時間制限が効かないため、非同期で読む。
 			// stdout と stderr の両方に出力されることがある（Python 2 は stderr）
-			string stdout = probe.StandardOutput.ReadToEnd();
-			string stderr = probe.StandardError.ReadToEnd();
+			var stdout = probe.StandardOutput.ReadToEndAsync();
+			var stderr = probe.StandardError.ReadToEndAsync();
 			if (!probe.WaitForExit(PythonProbeTimeoutMs))
 			{
 				try { probe.Kill(entireProcessTree: true); } catch { }
 				return null;
 			}
 
-			return (string.IsNullOrWhiteSpace(stdout) ? stderr : stdout).Trim();
+			// 終了しても、子孫がパイプを持ち続けると読み取りが完了しない
+			if (!Task.WhenAll(stdout, stderr).Wait(PythonProbeTimeoutMs))
+				return null;
+
+			return (string.IsNullOrWhiteSpace(stdout.Result) ? stderr.Result : stdout.Result).Trim();
 		}
 		catch
 		{

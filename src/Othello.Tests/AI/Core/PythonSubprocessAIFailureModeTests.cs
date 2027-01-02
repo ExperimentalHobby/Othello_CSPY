@@ -377,6 +377,20 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 		Assert.True(ExitsSoon(int.Parse(File.ReadAllText(pidFile))));
 	}
 
+	/// <summary>実行権限を持つラッパースクリプト（Windows は .cmd、それ以外は sh）を書き出し、そのパスを返す。</summary>
+	private string WriteWrapper(string windowsLine, string unixLine)
+	{
+		var wrapper = Path.Combine(Path.GetTempPath(),
+			$"othello_python_wrapper_{Guid.NewGuid():N}" + (OperatingSystem.IsWindows() ? ".cmd" : ".sh"));
+		File.WriteAllText(wrapper, OperatingSystem.IsWindows()
+			? $"@{windowsLine}\r\n"
+			: $"#!/bin/sh\n{unixLine}\n");
+		_tempScripts.Add(wrapper);
+		if (!OperatingSystem.IsWindows())
+			File.SetUnixFileMode(wrapper, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+		return wrapper;
+	}
+
 	/// <summary>
 	/// ラッパー経由の実行ファイルから、Python 本体のパスを調べることを確認する（Issue #274）。
 	/// パス条件: 戻り値がラッパーではなく、実在する別の実行ファイルであること。
@@ -386,19 +400,29 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 	{
 		if (!File.Exists(AiPyPath)) return;
 
-		var python = OperatingSystem.IsWindows() ? "python" : "python3";
-		var wrapper = Path.Combine(Path.GetTempPath(),
-			$"othello_python_wrapper_{Guid.NewGuid():N}" + (OperatingSystem.IsWindows() ? ".cmd" : ".sh"));
-		File.WriteAllText(wrapper, OperatingSystem.IsWindows()
-			? $"@{python} %*\r\n"
-			: $"#!/bin/sh\nexec {python} \"$@\"\n");
-		_tempScripts.Add(wrapper);
-		if (!OperatingSystem.IsWindows())
-			File.SetUnixFileMode(wrapper, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+		// py しかない環境もあるため、コマンド名を固定せずアプリと同じ方法で見つける
+		var python = PythonSubprocessAI.FindPythonExecutable();
+		var wrapper = WriteWrapper($"\"{python}\" %*", $"exec \"{python}\" \"$@\"");
 
 		var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
 
 		Assert.NotEqual(wrapper, resolved);
 		Assert.True(File.Exists(resolved));
+	}
+
+	/// <summary>
+	/// 応答しない実行ファイルを調べても、時間内に打ち切られることを確認する（Issue #274）。
+	/// パス条件: 10 秒以内に戻り、戻り値が指定した実行ファイルのままであること。
+	/// </summary>
+	[Fact]
+	public void ResolveInterpreter_HangingExecutable_GivesUpWithinTimeout()
+	{
+		var wrapper = WriteWrapper("ping -n 20 127.0.0.1 >nul", "sleep 20");
+		var stopwatch = Stopwatch.StartNew();
+
+		var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
+
+		Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"elapsed={stopwatch.Elapsed}");
+		Assert.Equal(wrapper, resolved);
 	}
 }
