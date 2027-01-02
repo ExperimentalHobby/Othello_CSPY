@@ -361,44 +361,66 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 			var exe = ResolveExecutableOnPath(name, pathVar);
 			if (exe == null) continue;
 
-			try
-			{
-				var probeInfo = new ProcessStartInfo
-				{
-					FileName = exe,
-					UseShellExecute = false,
-					RedirectStandardOutput = true,
-					RedirectStandardError = true,
-					CreateNoWindow = true
-				};
-				probeInfo.ArgumentList.Add("--version");
-				using var probe = Process.Start(probeInfo);
-
-				if (probe == null) continue;
-
-				// stdout と stderr の両方に出力されることがある（Python 2 は stderr）
-				string stdout = probe.StandardOutput.ReadToEnd();
-				string stderr = probe.StandardError.ReadToEnd();
-				bool exited = probe.WaitForExit(PythonProbeTimeoutMs);
-
-				if (!exited)
-				{
-					try { probe.Kill(entireProcessTree: true); } catch { }
-					continue;
-				}
-
-				// "Python 3.x.y" のような出力が得られれば採用する
-				string versionOutput = string.IsNullOrWhiteSpace(stdout) ? stderr : stdout;
-				if (ParsePythonMajorVersion(versionOutput.Trim()) == 3)
-					return exe;
-			}
-			catch
-			{
-				// 実行ファイルが存在しない場合など → 次の候補へ
-			}
+			// "Python 3.x.y" のような出力が得られれば採用する
+			var version = RunProbe(exe, "--version");
+			if (version != null && ParsePythonMajorVersion(version) == 3)
+				return ResolveInterpreter(exe);
 		}
 		throw new InvalidOperationException(
 			"Python 3.8 以上が見つかりません。インストールされているか確認してください。");
+	}
+
+	/// <summary>
+	/// 指定した実行ファイルが実際に使う Python 本体のパスを返す。調べられなければ <paramref name="exe"/> を返す。
+	/// py ランチャーやシムを挟むと、終了時に中間の Python が先に消えて、その子孫を
+	/// <see cref="Process.Kill(bool)"/> で辿れなくなるため、本体を直接起動する（Issue #274）。
+	/// </summary>
+	/// <param name="exe">Python を起動できる実行ファイルのパス</param>
+	internal static string ResolveInterpreter(string exe)
+	{
+		var path = RunProbe(exe, "-c", "import sys; print(sys.executable)");
+		return File.Exists(path) ? path : exe;
+	}
+
+	/// <summary>
+	/// 実行ファイルを短時間だけ起動して出力を返す。起動できない・時間内に終わらない場合は null。
+	/// </summary>
+	private static string? RunProbe(string exe, params string[] arguments)
+	{
+		try
+		{
+			var probeInfo = new ProcessStartInfo
+			{
+				FileName = exe,
+				UseShellExecute = false,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				CreateNoWindow = true,
+				StandardOutputEncoding = Encoding.UTF8,
+			};
+			foreach (var argument in arguments)
+				probeInfo.ArgumentList.Add(argument);
+			// 非 ASCII を含むインストール先でもパスが壊れないようにする
+			probeInfo.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+			using var probe = Process.Start(probeInfo);
+			if (probe == null) return null;
+
+			// stdout と stderr の両方に出力されることがある（Python 2 は stderr）
+			string stdout = probe.StandardOutput.ReadToEnd();
+			string stderr = probe.StandardError.ReadToEnd();
+			if (!probe.WaitForExit(PythonProbeTimeoutMs))
+			{
+				try { probe.Kill(entireProcessTree: true); } catch { }
+				return null;
+			}
+
+			return (string.IsNullOrWhiteSpace(stdout) ? stderr : stdout).Trim();
+		}
+		catch
+		{
+			// 実行ファイルが存在しない場合など
+			return null;
+		}
 	}
 
 	/// <summary>

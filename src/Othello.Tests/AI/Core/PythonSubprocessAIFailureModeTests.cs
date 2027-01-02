@@ -1,6 +1,7 @@
 namespace Technopro.Othello.Tests.Core.AI;
 
 using System.Diagnostics;
+using System.Text.Json;
 using Technopro.Othello.Core.AI;
 using Technopro.Othello.Core.Models;
 using Technopro.Othello.Tests.Helpers;
@@ -289,7 +290,7 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 		import json, subprocess, sys, time
 		child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
 		    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-		with open(r'{pidFile}', 'w') as f:
+		with open({JsonSerializer.Serialize(pidFile)}, 'w') as f:
 		    f.write(str(child.pid))
 		{body}
 		""");
@@ -374,5 +375,30 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 			() => new PythonSubprocessAI(DifficultyLevel.Easy, scriptPath));
 
 		Assert.True(ExitsSoon(int.Parse(File.ReadAllText(pidFile))));
+	}
+
+	/// <summary>
+	/// ラッパー経由の実行ファイルから、Python 本体のパスを調べることを確認する（Issue #274）。
+	/// パス条件: 戻り値がラッパーではなく、実在する別の実行ファイルであること。
+	/// </summary>
+	[Fact]
+	public void ResolveInterpreter_Wrapper_ReturnsInterpreterItself()
+	{
+		if (!File.Exists(AiPyPath)) return;
+
+		var python = OperatingSystem.IsWindows() ? "python" : "python3";
+		var wrapper = Path.Combine(Path.GetTempPath(),
+			$"othello_python_wrapper_{Guid.NewGuid():N}" + (OperatingSystem.IsWindows() ? ".cmd" : ".sh"));
+		File.WriteAllText(wrapper, OperatingSystem.IsWindows()
+			? $"@{python} %*\r\n"
+			: $"#!/bin/sh\nexec {python} \"$@\"\n");
+		_tempScripts.Add(wrapper);
+		if (!OperatingSystem.IsWindows())
+			File.SetUnixFileMode(wrapper, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+		var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
+
+		Assert.NotEqual(wrapper, resolved);
+		Assert.True(File.Exists(resolved));
 	}
 }
