@@ -89,8 +89,8 @@ public class AlphaBetaAI : IAIStrategy
 	private static ulong[,,] InitZobristTable()
 	{
 		// Zobrist ハッシュ用テーブル生成の決定論的乱数（Python/Rust 版と同じシード42での再現性のため）。
-		// 暗号用途ではないため SCS0005（弱い乱数生成器）を明示的に許容する。
-#pragma warning disable SCS0005
+		// 暗号用途ではないため CA5394（弱い乱数生成器）を明示的に許容する。
+#pragma warning disable CA5394
 		var rng = new Random(42);
 		var table = new ulong[Board.BoardSize, Board.BoardSize, 3];
 		var bytes = new byte[8];
@@ -101,7 +101,7 @@ public class AlphaBetaAI : IAIStrategy
 					rng.NextBytes(bytes);
 					table[r, c, colorIdx] = BitConverter.ToUInt64(bytes);
 				}
-#pragma warning restore SCS0005
+#pragma warning restore CA5394
 		return table;
 	}
 
@@ -258,9 +258,9 @@ public class AlphaBetaAI : IAIStrategy
 			throw new InvalidOperationException("有効な移動がありません");
 
 		// ゲームの展開を散らすための選択で、暗号用途ではないため弱い乱数を許容する
-#pragma warning disable SCS0005
+#pragma warning disable CA5394
 		return candidates[_random.Next(candidates.Count)];
-#pragma warning restore SCS0005
+#pragma warning restore CA5394
 	}
 
 	/// <summary>テスト専用: 任意の深さと閾値で候補一覧を求める（Issue #268）。</summary>

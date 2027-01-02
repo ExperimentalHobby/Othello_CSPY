@@ -12,6 +12,8 @@ internal static class Program
 	[global::System.Runtime.InteropServices.DllImport("user32.dll",
 		CharSet = global::System.Runtime.InteropServices.CharSet.Unicode,
 		EntryPoint = "MessageBoxW")]
+	[global::System.Runtime.InteropServices.DefaultDllImportSearchPaths(
+		global::System.Runtime.InteropServices.DllImportSearchPath.System32)]
 	private static extern int MessageBox(nint hWnd, string text, string caption, uint type);
 
 	[global::System.STAThread]
