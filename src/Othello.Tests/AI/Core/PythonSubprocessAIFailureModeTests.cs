@@ -1,5 +1,7 @@
 namespace Technopro.Othello.Tests.Core.AI;
 
+using System.Diagnostics;
+using System.Text.Json;
 using Technopro.Othello.Core.AI;
 using Technopro.Othello.Core.Models;
 using Technopro.Othello.Tests.Helpers;
@@ -27,6 +29,14 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 	{
 		var path = Path.Combine(Path.GetTempPath(), $"othello_ai_fixture_{Guid.NewGuid():N}.py");
 		File.WriteAllText(path, pythonCode);
+		_tempScripts.Add(path);
+		return path;
+	}
+
+	/// <summary>テスト終了時に削除する、PID 受け渡し用の一時ファイルのパスを返す。</summary>
+	private string TempPidFile()
+	{
+		var path = Path.Combine(Path.GetTempPath(), $"othello_ai_child_{Guid.NewGuid():N}.pid");
 		_tempScripts.Add(path);
 		return path;
 	}
@@ -269,5 +279,202 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 			() => ai.GetBestMove(TestBoardHelper.CreateInitialBoard(), PlayerColor.Black));
 
 		Assert.Contains("simulated python-side failure", ex.Message);
+	}
+
+	/// <summary>
+	/// 子プロセスを 1 つ起動して PID を <paramref name="pidFile"/> に書き出したあと、
+	/// <paramref name="body"/> を実行するスクリプトを書き出す。
+	/// </summary>
+	private string WriteChildSpawningScript(string pidFile, string body) => WriteFixtureScript(
+		$"""
+		import json, subprocess, sys, time
+		child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
+		    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		with open({JsonSerializer.Serialize(pidFile)}, 'w') as f:
+		    f.write(str(child.pid))
+		{body}
+		""");
+
+	/// <summary>指定 PID のプロセスが一定時間内に終了するかを返す。残っていた場合は後始末として終了させる。</summary>
+	private static bool ExitsSoon(int pid)
+	{
+		Process process;
+		try { process = Process.GetProcessById(pid); }
+		catch (ArgumentException) { return true; }
+
+		using (process)
+		{
+			if (process.WaitForExit(5000)) return true;
+			process.Kill();
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// 応答タイムアウトで Python を終了するとき、その子プロセスも終了することを確認する（Issue #274）。
+	/// パス条件: TimeoutException の後、スクリプトが起動した子プロセスが終了していること。
+	/// </summary>
+	[Fact]
+	public void GetBestMove_Timeout_KillsDescendantProcesses()
+	{
+		if (!File.Exists(AiPyPath)) return;
+
+		var pidFile = TempPidFile();
+		var scriptPath = WriteChildSpawningScript(pidFile,
+			"""
+			print(json.dumps({"backend": "python"}), flush=True)
+			time.sleep(60)
+			""");
+		using var ai = new PythonSubprocessAI(DifficultyLevel.Easy, scriptPath, responseTimeoutMsOverride: 1000);
+
+		Assert.Throws<TimeoutException>(
+			() => ai.GetBestMove(TestBoardHelper.CreateInitialBoard(), PlayerColor.Black));
+
+		Assert.True(ExitsSoon(int.Parse(File.ReadAllText(pidFile))));
+	}
+
+	/// <summary>
+	/// Dispose で Python を終了するとき、その子プロセスも終了することを確認する（Issue #274）。
+	/// パス条件: Dispose の後、スクリプトが起動した子プロセスが終了していること。
+	/// </summary>
+	[Fact]
+	public void Dispose_KillsDescendantProcesses()
+	{
+		if (!File.Exists(AiPyPath)) return;
+
+		var pidFile = TempPidFile();
+		var scriptPath = WriteChildSpawningScript(pidFile,
+			"""
+			print(json.dumps({"backend": "python"}), flush=True)
+			time.sleep(60)
+			""");
+		var ai = new PythonSubprocessAI(DifficultyLevel.Easy, scriptPath);
+
+		ai.Dispose();
+
+		Assert.True(ExitsSoon(int.Parse(File.ReadAllText(pidFile))));
+	}
+
+	/// <summary>
+	/// 起動直後の応答が壊れていて起動に失敗したとき、子プロセスも終了することを確認する（Issue #274）。
+	/// パス条件: JsonException の後、スクリプトが起動した子プロセスが終了していること。
+	/// </summary>
+	[Fact]
+	public void Constructor_InvalidHandshake_KillsDescendantProcesses()
+	{
+		if (!File.Exists(AiPyPath)) return;
+
+		var pidFile = TempPidFile();
+		var scriptPath = WriteChildSpawningScript(pidFile,
+			"""
+			print("not valid json {{{", flush=True)
+			time.sleep(60)
+			""");
+
+		Assert.ThrowsAny<System.Text.Json.JsonException>(
+			() => new PythonSubprocessAI(DifficultyLevel.Easy, scriptPath));
+
+		Assert.True(ExitsSoon(int.Parse(File.ReadAllText(pidFile))));
+	}
+
+	/// <summary>実行権限を持つラッパースクリプト（Windows は .cmd、それ以外は sh）を書き出し、そのパスを返す。</summary>
+	private string WriteWrapper(string windowsLine, string unixLine)
+	{
+		var wrapper = Path.Combine(Path.GetTempPath(),
+			$"othello_python_wrapper_{Guid.NewGuid():N}" + (OperatingSystem.IsWindows() ? ".cmd" : ".sh"));
+		File.WriteAllText(wrapper, OperatingSystem.IsWindows()
+			// cmd.exe は現在のコードページで読むため、UTF-8 で書いたパスが化けないように切り替える
+			? $"@chcp 65001 >nul\r\n@{windowsLine}\r\n"
+			: $"#!/bin/sh\n{unixLine}\n");
+		_tempScripts.Add(wrapper);
+		if (!OperatingSystem.IsWindows())
+			File.SetUnixFileMode(wrapper, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+		return wrapper;
+	}
+
+	/// <summary>
+	/// ラッパー経由の実行ファイルから、Python 本体のパスを調べることを確認する（Issue #274）。
+	/// パス条件: 戻り値がラッパーではなく、実在する別の実行ファイルであること。
+	/// </summary>
+	[Fact]
+	public void ResolveInterpreter_Wrapper_ReturnsInterpreterItself()
+	{
+		if (!File.Exists(AiPyPath)) return;
+
+		// py しかない環境もあるため、コマンド名を固定せずアプリと同じ方法で見つける
+		var python = PythonSubprocessAI.FindPythonExecutable();
+		// sh では二重引用符内の $ などが展開されるため、単一引用符で囲む
+		var quotedForSh = "'" + python.Replace("'", "'\\''") + "'";
+		var wrapper = WriteWrapper($"\"{python}\" %*", $"exec {quotedForSh} \"$@\"");
+
+		var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
+
+		Assert.NotEqual(wrapper, resolved);
+		Assert.True(File.Exists(resolved));
+	}
+
+	/// <summary>
+	/// テスト用ラッパーが、非 ASCII を含むパスを扱えることを確認する（Issue #274）。
+	/// パス条件: ラッパーが日本語名のフォルダのスクリプトを呼び、そのスクリプトが出力したパスが戻ること。
+	/// </summary>
+	[Fact]
+	public void ResolveInterpreter_WrapperWithNonAsciiPath_RunsTarget()
+	{
+		// コードページの問題は cmd.exe 固有
+		if (!OperatingSystem.IsWindows()) return;
+
+		var directory = Directory.CreateTempSubdirectory("othello_日本語_&_");
+		try
+		{
+			var expected = Path.Combine(directory.FullName, "expected.txt");
+			File.WriteAllText(expected, expected);
+			var target = Path.Combine(directory.FullName, "target.cmd");
+			// パスを echo に埋め込むと & などで分割されるため、ファイルの中身を出力させる
+			File.WriteAllText(target, "@type \"%~dp0expected.txt\"\r\n");
+			var wrapper = WriteWrapper($"\"{target}\"", "");
+
+			var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
+
+			Assert.Equal(expected, resolved);
+		}
+		finally
+		{
+			directory.Delete(recursive: true);
+		}
+	}
+
+	/// <summary>
+	/// 応答しない実行ファイルを調べても、時間内に打ち切られることを確認する（Issue #274）。
+	/// パス条件: 10 秒以内に戻り、戻り値が指定した実行ファイルのままであること。
+	/// </summary>
+	[Fact]
+	public void ResolveInterpreter_HangingExecutable_GivesUpWithinTimeout()
+	{
+		var wrapper = WriteWrapper("ping -n 20 127.0.0.1 >nul", "sleep 20");
+		var stopwatch = Stopwatch.StartNew();
+
+		var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
+
+		Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"elapsed={stopwatch.Elapsed}");
+		Assert.Equal(wrapper, resolved);
+	}
+
+	/// <summary>
+	/// 実行ファイルが期限間際に終了し、子プロセスが出力を開いたままでも、期限が延びないことを確認する（Issue #274）。
+	/// パス条件: 4.5 秒以内に戻り、戻り値が指定した実行ファイルのままであること。
+	/// </summary>
+	[Fact]
+	public void ResolveInterpreter_ChildHoldsPipeAfterExit_SharesSingleDeadline()
+	{
+		// 約 2 秒後に終了し、子プロセスだけを残す
+		var wrapper = WriteWrapper(
+			"start /b ping -n 20 127.0.0.1\r\n@ping -n 3 127.0.0.1 >nul",
+			"sleep 20 &\nsleep 2");
+		var stopwatch = Stopwatch.StartNew();
+
+		var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
+
+		Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(4.5), $"elapsed={stopwatch.Elapsed}");
+		Assert.Equal(wrapper, resolved);
 	}
 }

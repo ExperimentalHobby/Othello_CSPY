@@ -152,7 +152,7 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 		}
 		catch
 		{
-			try { _process.Kill(); } catch { /* Kill 失敗は無視 */ }
+			try { _process.Kill(entireProcessTree: true); } catch { /* Kill 失敗は無視 */ }
 			_process.Dispose();
 			_process = null!;
 			throw;
@@ -271,7 +271,7 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 		if (!completed)
 		{
 			// タイムアウト: Python プロセスを強制終了する
-			try { if (!_process.HasExited) _process.Kill(); } catch { }
+			try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); } catch { }
 			// Kill 後も readTask 自体は待機を続けており、いずれ完了/失敗するがここでは
 			// 観測しない。放置すると失敗時に UnobservedTaskException となりうるため、
 			// 結果を破棄する継続を付けて明示的に観測しておく。
@@ -345,7 +345,7 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 	/// </summary>
 	/// <returns>使用可能な Python 3.x 実行ファイルのフルパス（PATH 上の絶対パスに解決済み）</returns>
 	/// <exception cref="InvalidOperationException">Python 3.x が見つからない場合</exception>
-	private static string FindPythonExecutable()
+	internal static string FindPythonExecutable()
 	{
 		// Windows では py（Windows Python Launcher）が最も確実
 		string[] candidates = OperatingSystem.IsWindows()
@@ -361,44 +361,74 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 			var exe = ResolveExecutableOnPath(name, pathVar);
 			if (exe == null) continue;
 
-			try
-			{
-				var probeInfo = new ProcessStartInfo
-				{
-					FileName = exe,
-					UseShellExecute = false,
-					RedirectStandardOutput = true,
-					RedirectStandardError = true,
-					CreateNoWindow = true
-				};
-				probeInfo.ArgumentList.Add("--version");
-				using var probe = Process.Start(probeInfo);
-
-				if (probe == null) continue;
-
-				// stdout と stderr の両方に出力されることがある（Python 2 は stderr）
-				string stdout = probe.StandardOutput.ReadToEnd();
-				string stderr = probe.StandardError.ReadToEnd();
-				bool exited = probe.WaitForExit(PythonProbeTimeoutMs);
-
-				if (!exited)
-				{
-					try { probe.Kill(); } catch { }
-					continue;
-				}
-
-				// "Python 3.x.y" のような出力が得られれば採用する
-				string versionOutput = string.IsNullOrWhiteSpace(stdout) ? stderr : stdout;
-				if (ParsePythonMajorVersion(versionOutput.Trim()) == 3)
-					return exe;
-			}
-			catch
-			{
-				// 実行ファイルが存在しない場合など → 次の候補へ
-			}
+			// "Python 3.x.y" のような出力が得られれば採用する
+			var version = RunProbe(exe, "--version");
+			if (version != null && ParsePythonMajorVersion(version) == 3)
+				return ResolveInterpreter(exe);
 		}
 		throw new InvalidOperationException(
 			"Python 3.8 以上が見つかりません。インストールされているか確認してください。");
+	}
+
+	/// <summary>
+	/// 指定した実行ファイルが実際に使う Python 本体のパスを返す。調べられなければ <paramref name="exe"/> を返す。
+	/// py ランチャーやシムを挟むと、終了時に中間の Python が先に消えて、その子孫を
+	/// <see cref="Process.Kill(bool)"/> で辿れなくなるため、本体を直接起動する（Issue #274）。
+	/// </summary>
+	/// <param name="exe">Python を起動できる実行ファイルのパス</param>
+	internal static string ResolveInterpreter(string exe)
+	{
+		var path = RunProbe(exe, "-c", "import sys; print(sys.executable)");
+		return File.Exists(path) ? path : exe;
+	}
+
+	/// <summary>
+	/// 実行ファイルを短時間だけ起動して出力を返す。起動できない・時間内に終わらない場合は null。
+	/// </summary>
+	private static string? RunProbe(string exe, params string[] arguments)
+	{
+		try
+		{
+			var probeInfo = new ProcessStartInfo
+			{
+				FileName = exe,
+				UseShellExecute = false,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				CreateNoWindow = true,
+				StandardOutputEncoding = Encoding.UTF8,
+			};
+			foreach (var argument in arguments)
+				probeInfo.ArgumentList.Add(argument);
+			// 非 ASCII を含むインストール先でもパスが壊れないようにする
+			probeInfo.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+			using var probe = Process.Start(probeInfo);
+			if (probe == null) return null;
+
+			// 同期 ReadToEnd は出力が閉じるまで戻らず時間制限が効かないため、非同期で読む。
+			// stdout と stderr の両方に出力されることがある（Python 2 は stderr）
+			var stdout = probe.StandardOutput.ReadToEndAsync();
+			var stderr = probe.StandardError.ReadToEndAsync();
+			// 終了待ちと読み取りを別々に数えると最悪で 2 倍待つため、期限を共有する
+			var elapsed = Stopwatch.StartNew();
+			if (!probe.WaitForExit(PythonProbeTimeoutMs))
+			{
+				try { probe.Kill(entireProcessTree: true); } catch { }
+				return null;
+			}
+
+			// 終了しても、子孫がパイプを持ち続けると読み取りが完了しない
+			var remainingMs = (int)Math.Max(0, PythonProbeTimeoutMs - elapsed.ElapsedMilliseconds);
+			if (!Task.WhenAll(stdout, stderr).Wait(remainingMs))
+				return null;
+
+			return (string.IsNullOrWhiteSpace(stdout.Result) ? stderr.Result : stdout.Result).Trim();
+		}
+		catch
+		{
+			// 実行ファイルが存在しない場合など
+			return null;
+		}
 	}
 
 	/// <summary>
@@ -453,8 +483,9 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 		// stdin を閉じることで Python の for line in sys.stdin ループを終了させる
 		try { _process.StandardInput.Close(); } catch { }
 
-		// プロセスがまだ生きている場合は強制終了する
-		try { if (!_process.HasExited) _process.Kill(); } catch { }
+		// プロセスがまだ生きている場合は、子プロセスも含めて強制終了する
+		// （起動の仕方によっては実体の Python が子になり、親だけ終了すると残るため）
+		try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); } catch { }
 
 		_process.Dispose();
 	}
