@@ -402,7 +402,9 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 
 		// py しかない環境もあるため、コマンド名を固定せずアプリと同じ方法で見つける
 		var python = PythonSubprocessAI.FindPythonExecutable();
-		var wrapper = WriteWrapper($"\"{python}\" %*", $"exec \"{python}\" \"$@\"");
+		// sh では二重引用符内の $ などが展開されるため、単一引用符で囲む
+		var quotedForSh = "'" + python.Replace("'", "'\\''") + "'";
+		var wrapper = WriteWrapper($"\"{python}\" %*", $"exec {quotedForSh} \"$@\"");
 
 		var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
 
@@ -423,6 +425,25 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 		var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
 
 		Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"elapsed={stopwatch.Elapsed}");
+		Assert.Equal(wrapper, resolved);
+	}
+
+	/// <summary>
+	/// 実行ファイルが期限間際に終了し、子プロセスが出力を開いたままでも、期限が延びないことを確認する（Issue #274）。
+	/// パス条件: 4.5 秒以内に戻り、戻り値が指定した実行ファイルのままであること。
+	/// </summary>
+	[Fact]
+	public void ResolveInterpreter_ChildHoldsPipeAfterExit_SharesSingleDeadline()
+	{
+		// 約 2 秒後に終了し、子プロセスだけを残す
+		var wrapper = WriteWrapper(
+			"start /b ping -n 20 127.0.0.1\r\n@ping -n 3 127.0.0.1 >nul",
+			"sleep 20 &\nsleep 2");
+		var stopwatch = Stopwatch.StartNew();
+
+		var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
+
+		Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(4.5), $"elapsed={stopwatch.Elapsed}");
 		Assert.Equal(wrapper, resolved);
 	}
 }

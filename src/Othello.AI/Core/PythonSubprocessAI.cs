@@ -409,6 +409,8 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 			// stdout と stderr の両方に出力されることがある（Python 2 は stderr）
 			var stdout = probe.StandardOutput.ReadToEndAsync();
 			var stderr = probe.StandardError.ReadToEndAsync();
+			// 終了待ちと読み取りを別々に数えると最悪で 2 倍待つため、期限を共有する
+			var elapsed = Stopwatch.StartNew();
 			if (!probe.WaitForExit(PythonProbeTimeoutMs))
 			{
 				try { probe.Kill(entireProcessTree: true); } catch { }
@@ -416,7 +418,8 @@ public sealed class PythonSubprocessAI : IAIStrategy, IDisposable
 			}
 
 			// 終了しても、子孫がパイプを持ち続けると読み取りが完了しない
-			if (!Task.WhenAll(stdout, stderr).Wait(PythonProbeTimeoutMs))
+			var remainingMs = (int)Math.Max(0, PythonProbeTimeoutMs - elapsed.ElapsedMilliseconds);
+			if (!Task.WhenAll(stdout, stderr).Wait(remainingMs))
 				return null;
 
 			return (string.IsNullOrWhiteSpace(stdout.Result) ? stderr.Result : stdout.Result).Trim();
