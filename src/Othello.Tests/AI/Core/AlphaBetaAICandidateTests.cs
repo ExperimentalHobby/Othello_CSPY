@@ -10,34 +10,6 @@ using Technopro.Othello.Core.Rules;
 /// </summary>
 public class AlphaBetaAICandidateTests
 {
-	private sealed record CandidateRecord(int[][] Board, int Player, int Depth, int Margin, int[][] Candidates);
-
-	/// <summary>
-	/// C# の候補一覧が Python の golden データと一致することを確認する。
-	/// パス条件: 全レコードで候補の内容と順序が一致し、検証件数が 1 件以上であること。
-	/// </summary>
-	[Fact]
-	public void GetCandidateMoves_MatchGoldenData()
-	{
-		string path = Path.Combine(AppContext.BaseDirectory, "test_data", "candidates_golden.json");
-		var records = JsonSerializer.Deserialize<List<CandidateRecord>>(
-			File.ReadAllText(path), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })!;
-		Assert.NotEmpty(records);
-		var ai = new AlphaBetaAI();
-
-		foreach (var record in records)
-		{
-			var board = new Board();
-			for (int r = 0; r < Board.BoardSize; r++)
-				for (int c = 0; c < Board.BoardSize; c++)
-					board.SetPiece(r, c, (PlayerColor)record.Board[r][c]);
-
-			var actual = ai.GetCandidateMovesForTest(board, (PlayerColor)record.Player, record.Depth, record.Margin);
-
-			Assert.Equal(record.Candidates.Select(m => new Position(m[0], m[1])), actual);
-		}
-	}
-
 	/// <summary>
 	/// 乱数を指定した低難易度の AI が、候補の中から手を選び分けることを確認する。
 	/// パス条件: 繰り返し呼ぶと 2 種類以上の手が返り、すべて候補に含まれること。

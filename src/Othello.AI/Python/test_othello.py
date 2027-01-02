@@ -1324,9 +1324,9 @@ class EvaluatorGoldenTests(unittest.TestCase):
     """evaluate() / evaluate_final() の golden value テスト（Issue #129）。
 
     evaluator_golden.json は序盤・中盤・終盤の代表局面と evaluate_final の勝敗パターンについて、
-    このモジュールの実装で計算した期待評価値を記録したもの。Python/Rust/C# の 3 実装が
-    同じ JSON を参照してそれぞれ独立に検証することで、評価関数の定数（WEIGHTS・フェーズ閾値・
-    各種係数）が 3 実装間で一致していることを推移的に確認できる（該当箇所は evaluator.py の
+    このモジュールの実装で計算した期待評価値を記録したもの。Python/Rust の 2 実装が
+    同じ値に対してそれぞれ独立に検証することで、評価関数の定数（WEIGHTS・フェーズ閾値・
+    各種係数）が 2 実装間で一致していることを推移的に確認できる（該当箇所は evaluator.py の
     WEIGHTS 等のコメント参照）。
     """
 

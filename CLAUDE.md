@@ -150,6 +150,7 @@ Python プロセスのライフサイクル: `StartNewGame()` で起動 → `End
 ## 主要な設計ポイント
 
 ### AI 三層構成（C# → Python → Rust）
+- C# の `AlphaBetaAI` / `Evaluator` は、合法で妥当な手を返すための簡易版（ヒント・時間切れ時の自動着手・Python 起動失敗時の代役）。Python / Rust との評価値・着手の一致は求めない（Issue #314）
 - `PythonSubprocessAI`（C#）が Python プロセス（`ai.py`）を起動し JSON で通信
 - `ai.py` は `alpha_beta.py` 経由でバックエンドを選択する（**シム方式**）
 - `alpha_beta.py`: `othello_ai_rust` が import できれば Rust、できなければ `alpha_beta_py.AlphaBetaAI`（純 Python）を使用
@@ -187,7 +188,7 @@ Python プロセスのライフサイクル: `StartNewGame()` で起動 → `End
 - `PlayerColor` の int 値（`Empty=0, Black=1, White=2`）は Python JSON の `"player"` フィールドと直接対応しており変更不可
 
 ### 着手のばらつき（Issue #268）
-- 探索は `get_candidate_moves`（3 実装で一致させる）が候補一覧を返すまで決定的で、乱数で 1 手を選ぶのは呼び出し側（`ai.py` / C# `AlphaBetaAI`）
+- 探索は `get_candidate_moves`（Python と Rust で一致させる）が候補一覧を返すまで決定的で、乱数で 1 手を選ぶのは呼び出し側（`ai.py` / C# `AlphaBetaAI`）
 - C# `AlphaBetaAI` は乱数を渡した場合のみばらつく。ヒント表示は渡さない
 
 ### テスト

@@ -45,13 +45,12 @@ const DIRS: [(i32, i32); 8] = [
 //
 // 以下の WEIGHTS、および evaluate() 内のフェーズ閾値（44/20）・係数
 // （20/10/25/5/10）・evaluate_final() の終局値（10000+石差×100+depth）は、
-// Python（Othello.AI/Python/evaluator.py）・C#（Othello.AI/CSharp/Evaluator.cs）
-// の 3 実装に重複して存在する。
-// いずれか 1 箇所を変更する場合は、必ず 3 ファイルすべてを同時に更新すること。
+// Python（Othello.AI/Python/evaluator.py）にも重複して存在する。
+// どちらかを変更する場合は、必ず両方を同時に更新すること。
 // 変更後は test_data/evaluator_golden.json を使った golden value テスト
-// （evaluator.py の EvaluatorGoldenTests / 本ファイルの evaluate_golden_* /
-// Othello.Tests の EvaluatorGoldenTests.cs）で 3 実装の評価値が
-// 一致することを確認する。
+// （test_othello.py の EvaluatorGoldenTests / 本ファイルの evaluate_golden_*）で
+// 2 実装の評価値が一致することを確認する。
+// C# 版（Othello.AI/CSharp/Evaluator.cs）は簡易版のため一致を求めない（Issue #314）。
 // ============================================================================
 
 /// 盤面の位置重みテーブル（evaluator.py の WEIGHTS と同一）。
@@ -1422,8 +1421,8 @@ mod tests {
 
     // ===== evaluate() / evaluate_final() の golden value テスト（Issue #129） =====
     // evaluator.py の test_data/evaluator_golden.json と同じ盤面・期待値をハードコードしたもの。
-    // Python/Rust/C# の 3 実装が同じ golden 値に対してそれぞれ独立に assert することで、
-    // 評価関数の定数（WEIGHTS・フェーズ閾値・各種係数）が 3 実装間で一致していることを
+    // Python/Rust の 2 実装が同じ golden 値に対してそれぞれ独立に assert することで、
+    // 評価関数の定数（WEIGHTS・フェーズ閾値・各種係数）が 2 実装間で一致していることを
     // 推移的に確認できる（該当箇所は WEIGHTS 定義部のコメント参照）。
 
     #[test]
