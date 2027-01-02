@@ -423,12 +423,14 @@ public class PythonSubprocessAIFailureModeTests : IDisposable
 		// コードページの問題は cmd.exe 固有
 		if (!OperatingSystem.IsWindows()) return;
 
-		var directory = Directory.CreateTempSubdirectory("othello_日本語_");
+		var directory = Directory.CreateTempSubdirectory("othello_日本語_&_");
 		try
 		{
-			var expected = Environment.ProcessPath!;
+			var expected = Path.Combine(directory.FullName, "expected.txt");
+			File.WriteAllText(expected, expected);
 			var target = Path.Combine(directory.FullName, "target.cmd");
-			File.WriteAllText(target, $"@echo {expected}\r\n");
+			// パスを echo に埋め込むと & などで分割されるため、ファイルの中身を出力させる
+			File.WriteAllText(target, "@type \"%~dp0expected.txt\"\r\n");
 			var wrapper = WriteWrapper($"\"{target}\"", "");
 
 			var resolved = PythonSubprocessAI.ResolveInterpreter(wrapper);
