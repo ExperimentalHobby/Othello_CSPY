@@ -166,6 +166,7 @@ static void PrintBoard(Board board, GameEngine engine)
 /// <summary>
 /// 人間プレイヤーからの入力を受け取り、有効な着手座標を返す。
 /// "undo" と入力された場合は Undo を実行して null を返す。
+/// "help" と入力された場合は入力方法を表示して再入力を促す。
 /// 入力が無効または有効手でない場合は再入力を促す。
 /// </summary>
 /// <param name="engine">Undo 処理のために使用するゲームエンジン</param>
@@ -176,13 +177,18 @@ static Position? GetHumanMove(GameEngine engine, PlayerColor humanColor, List<Po
 {
 	while (true)
 	{
-		string turnLabel = humanColor.ToDisplayString();
-		Console.Write($"あなたの手（{turnLabel}、例: d4）: ");
+		Console.Write(ConsoleGameFormatter.FormatInputPrompt(humanColor));
 		string? input = Console.ReadLine()?.Trim().ToLowerInvariant();
 
 		// 空入力は無視して再入力を促す
 		if (string.IsNullOrEmpty(input))
 			continue;
+
+		if (input == "help")
+		{
+			Console.WriteLine(ConsoleGameFormatter.FormatHelp());
+			continue;
+		}
 
 		if (input == "undo")
 		{
