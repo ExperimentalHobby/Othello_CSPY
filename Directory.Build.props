@@ -19,6 +19,9 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- .NET標準Analyzerのルールセットを最新化(暗黙のデフォルト任せにしない) -->
     <AnalysisLevel>latest</AnalysisLevel>
+    <!-- セキュリティルール（CA2xxx / CA3xxx / CA5xxx）は既定では大半が無効なため、全て有効にする。
+         保守が止まった SecurityCodeScan の代わりに SDK 標準のアナライザーを使う（Issue #273） -->
+    <AnalysisModeSecurity>All</AnalysisModeSecurity>
     <!-- 警告を品質ゲートとして機能させる（Issue #122）。CIの「C#: Analyzer warnings」ステップは
          dotnet build を実行しているだけだったため、警告があってもCIが緑のままになっていた。
          ここで全プロジェクト共通に警告をエラー化することで、ローカル・CIどちらでも
