@@ -2,7 +2,7 @@
 
 Python が利用できない環境でのフォールバック AI です。`PythonSubprocessAI` が Python プロセスの起動に失敗した場合、`GameViewModel` は自動的にこの実装へ切り替えます。
 
-> アルゴリズム・評価関数の仕様は [Python/README.md](../Python/README.md) の「5. アルゴリズム詳細」「6. 評価関数」と同一です。  
+> アルゴリズム・評価関数の考え方は [Python/README.md](../Python/README.md) の「5. アルゴリズム詳細」「6. 評価関数」を参照してください。ただし C# 版は簡易版のため、仕様の一致は保証しません（Issue #314）。  
 > IPC プロトコル・ハンドシェイクの詳細は [Python/README.md](../Python/README.md) を参照してください。  
 > Rust 拡張のビルド手順は [Rust/README.md](../Rust/README.md) を参照してください。
 
@@ -22,7 +22,7 @@ Python が利用できない環境でのフォールバック AI です。`Pytho
 ### 役割
 
 αβ枝刈り（Alpha-Beta Pruning）+ Zobrist トランスポジションテーブルによる C# 純粋実装 AI。  
-Python/Rust バックエンドと**同じアルゴリズム・評価関数**を使用するため、同じ盤面・深さで（ほぼ）同じ着手を選択します。
+合法で妥当な手を返すための簡易版です。Python / Rust バックエンドと同じ評価値・着手になることは保証しません（Issue #314）。
 
 ### 難易度別の探索方式
 
@@ -66,7 +66,7 @@ moves.OrderByDescending(m => Evaluator.GetPositionWeight(m.Row, m.Column))
 
 ### 中盤評価（`Evaluate`）
 
-空きマス数に応じてフェーズ（序盤/中盤/終盤）を切り替える。Python (`evaluator.py`) / Rust (`lib.rs`) と同一仕様。
+空きマス数に応じてフェーズ（序盤/中盤/終盤）を切り替える。
 
 ```
 序盤（空き > 44）: 位置重み + Mobility × 20
