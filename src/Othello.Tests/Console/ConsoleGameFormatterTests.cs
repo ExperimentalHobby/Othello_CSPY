@@ -183,17 +183,17 @@ public class ConsoleGameFormatterTests
 
 	/// <summary>
 	/// help の説明に、すべての入力方法が含まれることを確認する（Issue #275）。
-	/// パス条件: "d4"・"3 4"・"undo"・"help" の説明行がそれぞれ含まれること。
+	/// パス条件: "d4"・"3 4"・"undo"・"help" の説明行が、全文一致でそれぞれ含まれること。
 	/// </summary>
 	[Theory]
-	[InlineData("d4")]
-	[InlineData("3 4")]
-	[InlineData("undo")]
-	[InlineData("help")]
-	public void FormatHelp_DescribesEveryInput(string input)
+	[InlineData("  d4    列（a〜h）と行（1〜8）")]
+	[InlineData("  3 4   行と列の番号（0〜7）")]
+	[InlineData("  undo  1 手戻す")]
+	[InlineData("  help  この説明を表示")]
+	public void FormatHelp_DescribesEveryInput(string expectedLine)
 	{
 		var help = ConsoleGameFormatter.FormatHelp();
 
-		Assert.Contains($"  {input}", help);
+		Assert.Contains(expectedLine, help.Split(Environment.NewLine));
 	}
 }
